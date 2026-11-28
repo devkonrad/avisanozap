@@ -1,5 +1,4 @@
-
-{% load static %}
+{% load static l10n %}
 
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -49,15 +48,14 @@
                     aria-label="Resumo e pagamento do plano"
                 >
                     <span class="pricing-price">
-                        R$ {{ plan.amount|floatformat:2 }}
+                        R$ {{ plan.amount|floatformat:2|localize }}
                     </span>
 
                     <span class="pricing-period">
                         {% if plan.billing_type == "MONTHLY" %}
                             Cobrança mensal recorrente.
                         {% else %}
-                            Pagamento único para {{ plan.access_days }}
-                            dias de acesso.
+                            Pagamento único para {{ plan.access_days }} dias de acesso.
                         {% endif %}
                     </span>
 

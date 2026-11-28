@@ -1,3 +1,4 @@
+{% load l10n %}
 {% load static %}
 
 <!DOCTYPE html>
@@ -175,9 +176,13 @@
                         Para profissionais autônomos e pequenos negócios.
                     </div>
 
-                    <p class="hero-offer-note">
-                        30 dias de acesso por R$ 9,99. Pagamento único via Pix.
-                    </p>
+                    {% if billing_plan %}
+                        <p class="hero-offer-note">
+                            {{ billing_plan.access_days }} dias de acesso por
+                            R$ {{ billing_plan.amount|floatformat:2|localize }}.
+                            Pagamento único via Pix.
+                        </p>
+                    {% endif %}
                 </div>
 
                 <div
@@ -254,8 +259,8 @@
                     <span class="eyebrow">Comece hoje</span>
                     <h2>Mais organização por um preço simples.</h2>
                     <p>
-                        Experimente o AvisanoZap por 30 dias e simplifique
-                        a rotina de agendamentos do seu negócio.
+                        Experimente o AvisanoZap por {{ billing_plan.access_days }} dias
+                        e simplifique a rotina de agendamentos do seu negócio.
                     </p>
                 </div>
 
@@ -264,7 +269,7 @@
                         <article class="pricing-card">
                             <div class="pricing-main">
                                 <span class="pricing-label">SUA OFERTA</span>
-                                <h3>AvisanoZap por 30 dias</h3>
+                                <h3>AvisanoZap por {{ billing_plan.access_days }} dias</h3>
 
                                 <p>
                                     Tudo o que você precisa para começar a
@@ -289,11 +294,11 @@
 
                             <div class="pricing-action">
                                 <span class="pricing-price">
-                                    R$ 9,99
+                                    R$ {{ billing_plan.amount|floatformat:2|localize }}
                                 </span>
 
                                 <span class="pricing-period">
-                                    30 dias de acesso · Pagamento único
+                                    {{ billing_plan.access_days }} dias de acesso · Pagamento único
                                 </span>
 
                                 <div class="pricing-payment">
@@ -464,7 +469,7 @@
                             class="text-link"
                             href="{% url 'billing:checkout' billing_plan.code %}"
                         >
-                            Adquirir por R$ 9,99
+                            Adquirir por R$ {{ billing_plan.amount|floatformat:2|localize }}
                             <span aria-hidden="true">→</span>
                         </a>
                     {% endif %}
@@ -554,8 +559,9 @@
                     <span class="eyebrow eyebrow-light">Sua rotina merece isso</span>
                     <h2>Que tal ter mais tempo para o que realmente importa?</h2>
                     <p>
-                        PROMOÇÃO: Comece com 30 dias de acesso ao AvisanoZap por
-                        R$ 9,99, com pagamento único via Pix.
+                        PROMOÇÃO: Comece com {{ billing_plan.access_days }} dias de acesso
+                        ao AvisanoZap por R$ {{ billing_plan.amount|floatformat:2|localize }},
+                        com pagamento único via Pix.
                     </p>
                 </div>
 
@@ -630,11 +636,13 @@
 
     <nav class="mobile-cta-bar" aria-label="Contratação">
         <div class="mobile-cta-content">
-            <span class="mobile-cta-text">
-                <b>Promoção:</b> 30 dias por R$ 9,99 via Pix
-            </span>
-
             {% if billing_plan %}
+                <span class="mobile-cta-text">
+                    <b>Promoção:</b>
+                    {{ billing_plan.access_days }} dias por
+                    R$ {{ billing_plan.amount|floatformat:2|localize }} via Pix
+                </span>
+
                 <a
                     class="button button-primary"
                     href="{% url 'billing:checkout' billing_plan.code %}"

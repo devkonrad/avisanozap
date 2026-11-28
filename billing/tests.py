@@ -404,6 +404,11 @@ class CheckoutTests(TestCase):
             "billing/checkout_confirm.html",
         )
 
+        self.assertContains(response, "Plano Pix")
+        self.assertContains(response, "R$ 49,90")
+        self.assertContains(response, "30 dias de acesso")
+        self.assertContains(response, "Pix")
+
     @patch("billing.views.create_asaas_checkout")
     def test_inactive_plan_cannot_start_checkout(
         self,

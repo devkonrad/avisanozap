@@ -70,7 +70,7 @@ DATABASES = {
         'NAME': os.environ.get('POSTGRES_DB', 'saas_db'),
         'USER': os.environ.get('POSTGRES_USER', 'saas_user'),
         'PASSWORD': os.environ.get('POSTGRES_PASSWORD', 'saas_pass'),
-        'HOST': 'db',
+        'HOST': os.environ.get('POSTGRES_HOST', 'db'),
         'PORT': '5432',
     }
 }
@@ -159,9 +159,13 @@ LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
 
+LANGUAGE_CODE = "pt-br"
+
+USE_I18N = True
+USE_L10N = True
+
 TIME_ZONE = "America/Sao_Paulo"
 USE_TZ = True
-
 
 # Email settings
 EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
