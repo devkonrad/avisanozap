@@ -4,6 +4,7 @@ from .models import (
     AsaasWebhookEvent,
     BillingSettings,
     BillingPlan,
+    FreeTrial,
     MercadoPagoWebhookEvent,
     Payment,
     Subscription,
@@ -46,10 +47,20 @@ class PaymentAdmin(admin.ModelAdmin):
 
 
 @admin.register(BillingSettings)
+
 class BillingSettingsAdmin(admin.ModelAdmin):
     list_display = (
         'checkout_provider',
         'reminder_business_days',
+        'trial_enabled',
+        'trial_duration_days',
+    )
+
+    fields = (
+        'checkout_provider',
+        'reminder_business_days',
+        'trial_enabled',
+        'trial_duration_days',
     )
 
     def has_add_permission(self, request):
@@ -127,6 +138,41 @@ class MercadoPagoWebhookEventAdmin(admin.ModelAdmin):
         'received_at',
         'processed_at',
         'error_message',
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(FreeTrial)
+class FreeTrialAdmin(admin.ModelAdmin):
+    list_display = (
+        'professional',
+        'status',
+        'started_at',
+        'expires_at',
+        'three_day_reminder_sent_at',
+        'last_day_reminder_sent_at',
+        'expired_message_sent_at',
+    )
+    list_filter = ('status',)
+    search_fields = (
+        'professional__user__username',
+        'professional__user__email',
+    )
+    readonly_fields = (
+        'professional',
+        'status',
+        'started_at',
+        'expires_at',
+        'three_day_reminder_sent_at',
+        'last_day_reminder_sent_at',
+        'expired_message_sent_at',
+        'created_at',
+        'updated_at',
     )
 
     def has_add_permission(self, request):

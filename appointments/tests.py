@@ -17,7 +17,7 @@ from appointments.tasks import (
     process_pending_reminders,
     send_reminder_test_message,
 )
-from billing.models import Subscription
+from billing.models import BillingSettings, FreeTrial, Subscription
 
 
 class SignUpSubscriptionTests(TestCase):
@@ -147,7 +147,8 @@ class SignUpSubscriptionTests(TestCase):
         subscription.refresh_from_db()
         self.assertEqual(subscription.professional, existing_profile)
 
-    def test_signup_without_subscription_still_works(self):
+
+    def test_signup_without_subscription_creates_15_day_trial(self):
         response = self.client.post(
             self.signup_url,
             self.signup_data(),
@@ -160,11 +161,44 @@ class SignUpSubscriptionTests(TestCase):
         )
 
         user = User.objects.get(username="newcustomer")
-        self.assertTrue(
-            ProfessionalProfile.objects.filter(user=user).exists()
+        profile = ProfessionalProfile.objects.get(user=user)
+        trial = FreeTrial.objects.get(professional=profile)
+
+        self.assertEqual(trial.status, FreeTrial.STATUS_ACTIVE)
+        self.assertLessEqual(
+            trial.expires_at - trial.started_at,
+            timedelta(days=15),
+        )
+        self.assertGreater(
+            trial.expires_at - trial.started_at,
+            timedelta(days=14, hours=23),
         )
         self.assertIn("_auth_user_id", self.client.session)
 
+
+    def test_signup_does_not_create_trial_when_disabled(self):
+        BillingSettings.objects.create(
+            trial_enabled=False,
+            trial_duration_days=15,
+        )
+
+        response = self.client.post(
+            self.signup_url,
+            self.signup_data(),
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("appointments_dashboard"),
+            fetch_redirect_response=False,
+        )
+
+        user = User.objects.get(username="newcustomer")
+        profile = ProfessionalProfile.objects.get(user=user)
+
+        self.assertFalse(
+            FreeTrial.objects.filter(professional=profile).exists()
+        )
 
 class ReminderTestConfigurationTaskTests(TestCase):
     def setUp(self):

@@ -28,6 +28,7 @@ from .models import (
 )
 from .services import normalize_brazilian_phone, send_whatsapp_message
 from .tasks import send_appointment_notifications
+from billing.decorators import professional_access_required
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,7 @@ def public_schedule_view(request, slug):
     )
 
 
+@professional_access_required
 @login_required
 def appointments_dashboard_view(request):
     """Display and filter appointments for the logged-in professional."""
@@ -133,6 +135,7 @@ def appointments_dashboard_view(request):
     )
 
 
+@professional_access_required
 @login_required
 def services_dashboard_view(request):
     """List services belonging to the logged-in professional."""
@@ -153,6 +156,7 @@ def services_dashboard_view(request):
     )
 
 
+@professional_access_required
 @login_required
 def service_create_view(request):
     """Create a service for the logged-in professional."""
@@ -184,6 +188,7 @@ def service_create_view(request):
     )
 
 
+@professional_access_required
 @login_required
 def service_edit_view(request, service_id):
     """Edit a service belonging to the logged-in professional."""
@@ -218,7 +223,9 @@ def service_edit_view(request, service_id):
         },
     )
 
+
 @login_required
+@professional_access_required
 @require_POST
 def cancel_appointment_view(request, appointment_id):
     """Cancel a confirmed appointment and notify the client."""
@@ -290,6 +297,7 @@ def cancel_appointment_view(request, appointment_id):
     return redirect("appointments_dashboard")
 
 
+@professional_access_required
 @login_required
 def professional_profile_view(request):
     """Display and update the logged-in professional's profile."""
@@ -565,6 +573,7 @@ def evolution_webhook_view(request):
     return JsonResponse({"received": True})
 
 
+@professional_access_required
 @login_required
 def appointment_create_view(request):
     """Create an appointment from the professional dashboard."""

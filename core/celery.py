@@ -10,4 +10,5 @@ app.autodiscover_tasks()
 
 app.conf.imports = (
     "billing.analytics_tasks",
+    "billing.trial_tasks",
 )

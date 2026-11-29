@@ -1,0 +1,69 @@
+{% load static %}
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta
+        name="description"
+        content="Seu período de acesso gratuito ao AvisanoZap terminou."
+    >
+    <title>Acesso pausado | AvisanoZap</title>
+    <link rel="stylesheet" href="{% static 'landing/css/home.css' %}">
+</head>
+<body>
+    <main class="pricing-section">
+        <div class="container">
+            <div class="pricing-card">
+                <section class="pricing-main">
+                    <span class="pricing-label">AVISANOZAP</span>
+
+                    <h1>Acesso temporariamente pausado</h1>
+
+                    <p>
+                        Seu período de acesso gratuito terminou ou não há
+                        um plano ativo associado à sua conta.
+                    </p>
+
+                    <p>
+                        Fique tranquilo: seus dados, serviços e agendamentos
+                        continuam preservados. Basta regularizar seu acesso
+                        para voltar a utilizar o painel.
+                    </p>
+                </section>
+
+                <section class="pricing-action">
+                    <h2>Continue usando o AvisanoZap</h2>
+
+                    <p>
+                        Entre em contato conosco pelo WhatsApp para
+                        conhecer as opções de contratação e reativar
+                        seu acesso.
+                    </p>
+
+                    {% if whatsapp_support_url %}
+                        <a
+                            class="button button-primary button-full"
+                            href="{{ whatsapp_support_url }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            Falar pelo WhatsApp
+                        </a>
+                    {% endif %}
+
+                    <p class="pricing-note">
+                        Seus agendamentos públicos continuam funcionando
+                        normalmente.
+                    </p>
+
+                    <a href="{% url 'home' %}">
+                        Voltar ao início
+                    </a>
+                </section>
+            </div>
+        </div>
+    </main>
+</body>
+</html>

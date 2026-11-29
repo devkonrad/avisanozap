@@ -315,6 +315,16 @@ class BillingSettings(models.Model):
             'para enviar o lembrete de pagamento.'
         ),
     )
+    trial_enabled = models.BooleanField(
+        default=True,
+        verbose_name='Trial gratuito habilitado',
+    )
+    trial_duration_days = models.PositiveSmallIntegerField(
+        default=15,
+        validators=[MinValueValidator(7)],
+        verbose_name='Duração do trial (dias)',
+        help_text='Quando habilitado, o trial deve ter no mínimo 7 dias.',
+    )
 
     class Meta:
         db_table = 'appointments_billingsettings'
@@ -326,9 +336,28 @@ class BillingSettings(models.Model):
                 ),
                 name='valid_billing_reminder_business_days',
             ),
+            models.CheckConstraint(
+                condition=(
+                    Q(trial_enabled=False)
+                    | Q(trial_duration_days__gte=7)
+                ),
+                name='valid_enabled_trial_duration',
+            ),
         ]
         verbose_name = 'Configuração de cobrança'
         verbose_name_plural = 'Configurações de cobrança'
+
+    def clean(self):
+        super().clean()
+
+        if self.trial_enabled and self.trial_duration_days < 7:
+            from django.core.exceptions import ValidationError
+
+            raise ValidationError({
+                'trial_duration_days': (
+                    'A duração do trial deve ser de pelo menos 7 dias.'
+                ),
+            })
 
     def save(self, *args, **kwargs):
         self.pk = 1
@@ -336,8 +365,9 @@ class BillingSettings(models.Model):
 
     def __str__(self):
         return (
-            f'Lembrete Pix: {self.reminder_business_days} '
-            'dias úteis antes do vencimento'
+            f'Lembrete Pix: {self.reminder_business_days} dias úteis; '
+            f'Trial: {self.trial_duration_days} dias '
+            f'({"habilitado" if self.trial_enabled else "desabilitado"})'
         )
 
 
@@ -447,3 +477,57 @@ class GA4Event(models.Model):
 
     def __str__(self):
         return f"{self.event_name} - {self.event_id}"
+
+
+class FreeTrial(models.Model):
+    STATUS_ACTIVE = 'ACTIVE'
+    STATUS_EXPIRED = 'EXPIRED'
+    STATUS_CANCELED = 'CANCELED'
+
+    STATUS_CHOICES = [
+        (STATUS_ACTIVE, 'Ativo'),
+        (STATUS_EXPIRED, 'Expirado'),
+        (STATUS_CANCELED, 'Cancelado'),
+    ]
+
+    professional = models.OneToOneField(
+        'appointments.ProfessionalProfile',
+        on_delete=models.PROTECT,
+        related_name='free_trial',
+        verbose_name='Profissional',
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_ACTIVE,
+        verbose_name='Status',
+    )
+    started_at = models.DateTimeField(
+        verbose_name='Início do trial',
+    )
+    expires_at = models.DateTimeField(
+        verbose_name='Vencimento do trial',
+    )
+    three_day_reminder_sent_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+    last_day_reminder_sent_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+    expired_message_sent_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'billing_freetrial'
+        ordering = ['-created_at']
+        verbose_name = 'Trial gratuito'
+        verbose_name_plural = 'Trials gratuitos'
+
+    def __str__(self):
+        return f'{self.professional} - {self.get_status_display()}'

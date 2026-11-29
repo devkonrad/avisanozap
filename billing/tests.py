@@ -8,8 +8,15 @@ from unittest.mock import Mock, patch
 
 import requests
 from django.contrib.auth.models import User
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.db import connection
+from django.test import (
+    SimpleTestCase,
+    TestCase,
+    TransactionTestCase,
+    override_settings,
+)
 from django.urls import reverse
+from django.utils import timezone
 
 from appointments.models import ProfessionalProfile
 from billing.models import (
@@ -17,6 +24,7 @@ from billing.models import (
     PROVIDER_MERCADO_PAGO,
     BillingPlan,
     BillingSettings,
+    FreeTrial,
     GA4Event,
     MercadoPagoWebhookEvent,
     Payment,
@@ -36,6 +44,7 @@ from billing.services.mercado_pago_webhooks import (
     MercadoPagoWebhookProcessingError,
     process_mercado_pago_order,
 )
+from billing.trial_tasks import process_free_trial
 
 
 class CheckoutTests(TestCase):
@@ -982,7 +991,6 @@ class MercadoPagoOrderProcessingTests(TestCase):
             },
         }
 
-
     @patch("billing.services.mercado_pago_webhooks.get_order")
     def test_credited_order_activates_subscription(self, mock_get_order):
         mock_get_order.return_value = self.order
@@ -1126,3 +1134,289 @@ class MercadoPagoOrderProcessingTests(TestCase):
         )
 
         mock_send_event.assert_called_once_with(str(event.pk))
+
+
+@override_settings(
+    STORAGES={
+        "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+)
+class ProfessionalAccessTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="trial-professional",
+            email="trial@example.com",
+            password="test-password",
+        )
+        self.profile = ProfessionalProfile.objects.create(
+            user=self.user,
+            whatsapp_number="5511999999999",
+            slug="trial-professional",
+        )
+        self.client.force_login(self.user)
+
+        self.now = timezone.now()
+
+    def create_trial(self, expires_at):
+        return FreeTrial.objects.create(
+            professional=self.profile,
+            started_at=self.now - timedelta(days=15),
+            expires_at=expires_at,
+        )
+
+    def test_active_trial_allows_dashboard_access(self):
+        self.create_trial(
+            self.now + timedelta(days=1),
+        )
+
+        response = self.client.get(
+            reverse("appointments_dashboard"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_expired_trial_blocks_dashboard_access(self):
+        self.create_trial(
+            self.now - timedelta(seconds=1),
+        )
+
+        response = self.client.get(
+            reverse("appointments_dashboard"),
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTemplateUsed(
+            response,
+            "billing/access_blocked.html",
+        )
+
+    def test_active_mercado_pago_subscription_allows_access_after_trial(self):
+        self.create_trial(
+            self.now - timedelta(days=1),
+        )
+
+        plan = BillingPlan.objects.create(
+            code="access-test-plan",
+            name="Plano de teste",
+            amount=Decimal("49.90"),
+            billing_type=BillingPlan.TYPE_ONE_TIME,
+            payment_method=BillingPlan.PAYMENT_PIX,
+            access_days=30,
+        )
+
+        Subscription.objects.create(
+            professional=self.profile,
+            plan=Subscription.PLAN_PIX,
+            billing_plan=plan,
+            amount=plan.amount,
+            provider=PROVIDER_MERCADO_PAGO,
+            status=Subscription.STATUS_ACTIVE,
+            started_at=self.now - timedelta(days=1),
+            expires_at=self.now + timedelta(days=29),
+        )
+
+        response = self.client.get(
+            reverse("appointments_dashboard"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_expired_mercado_pago_subscription_does_not_allow_access(self):
+        self.create_trial(
+            self.now - timedelta(days=1),
+        )
+
+        plan = BillingPlan.objects.create(
+            code="expired-access-plan",
+            name="Plano expirado",
+            amount=Decimal("49.90"),
+            billing_type=BillingPlan.TYPE_ONE_TIME,
+            payment_method=BillingPlan.PAYMENT_PIX,
+            access_days=30,
+        )
+
+        Subscription.objects.create(
+            professional=self.profile,
+            plan=Subscription.PLAN_PIX,
+            billing_plan=plan,
+            amount=plan.amount,
+            provider=PROVIDER_MERCADO_PAGO,
+            status=Subscription.STATUS_ACTIVE,
+            started_at=self.now - timedelta(days=31),
+            expires_at=self.now - timedelta(days=1),
+        )
+
+        response = self.client.get(
+            reverse("appointments_dashboard"),
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+
+class FreeTrialNotificationTests(TransactionTestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="trial-notification",
+            email="trial@example.com",
+            password="test-password",
+        )
+        self.profile = ProfessionalProfile.objects.create(
+            user=self.user,
+            whatsapp_number="5511999999999",
+            slug="trial-notification",
+        )
+        self.now = timezone.now()
+
+    def create_trial(self, expires_at):
+        return FreeTrial.objects.create(
+            professional=self.profile,
+            started_at=self.now - timedelta(days=15),
+            expires_at=expires_at,
+        )
+
+    @patch("billing.trial_tasks.send_whatsapp_message", return_value=True)
+    def test_sends_three_day_reminder(self, send_message):
+        trial = self.create_trial(
+            timezone.now() + timedelta(days=2, hours=1),
+        )
+
+        process_free_trial(str(trial.pk))
+
+        trial.refresh_from_db()
+        self.assertIsNotNone(trial.three_day_reminder_sent_at)
+        send_message.assert_called_once()
+
+    @patch("billing.trial_tasks.send_whatsapp_message", return_value=True)
+    def test_sends_last_day_reminder(self, send_message):
+        trial = self.create_trial(
+            timezone.now() + timedelta(hours=12),
+        )
+
+        process_free_trial(str(trial.pk))
+
+        trial.refresh_from_db()
+        self.assertIsNotNone(trial.last_day_reminder_sent_at)
+        send_message.assert_called_once()
+
+    @patch("billing.trial_tasks.send_whatsapp_message", return_value=True)
+    def test_expires_trial_and_sends_message(self, send_message):
+        trial = self.create_trial(
+            timezone.now() - timedelta(hours=1),
+        )
+
+        process_free_trial(str(trial.pk))
+
+        trial.refresh_from_db()
+        self.assertEqual(trial.status, FreeTrial.STATUS_EXPIRED)
+        self.assertIsNotNone(trial.expired_message_sent_at)
+        send_message.assert_called_once()
+
+    @patch("billing.trial_tasks.send_whatsapp_message", return_value=True)
+    def test_does_not_send_duplicate_reminder(self, send_message):
+        trial = self.create_trial(
+            timezone.now() + timedelta(days=2, hours=1),
+        )
+
+        process_free_trial(str(trial.pk))
+        process_free_trial(str(trial.pk))
+
+        trial.refresh_from_db()
+        self.assertIsNotNone(trial.three_day_reminder_sent_at)
+        send_message.assert_called_once()
+
+    @patch(
+        "billing.trial_tasks.send_whatsapp_message",
+        side_effect=[False, True],
+    )
+    def test_retries_failed_reminder(self, send_message):
+        trial = self.create_trial(
+            timezone.now() + timedelta(days=2, hours=1),
+        )
+
+        process_free_trial(str(trial.pk))
+        trial.refresh_from_db()
+        self.assertIsNone(trial.three_day_reminder_sent_at)
+
+        process_free_trial(str(trial.pk))
+        trial.refresh_from_db()
+        self.assertIsNotNone(trial.three_day_reminder_sent_at)
+        self.assertEqual(send_message.call_count, 2)
+
+    @patch("billing.trial_tasks.send_whatsapp_message")
+    def test_does_not_send_three_day_reminder_outside_window(
+        self,
+        send_message,
+    ):
+        # Faltam 36 horas: já passou a janela do lembrete de 3 dias,
+        # mas ainda não chegou a janela do último dia.
+        trial = self.create_trial(
+            timezone.now() + timedelta(hours=36),
+        )
+
+        process_free_trial(str(trial.pk))
+
+        trial.refresh_from_db()
+        self.assertIsNone(trial.three_day_reminder_sent_at)
+        self.assertIsNone(trial.last_day_reminder_sent_at)
+        send_message.assert_not_called()
+
+    @patch("billing.trial_tasks.send_whatsapp_message")
+    def test_does_not_send_three_day_reminder_too_early(
+        self,
+        send_message,
+    ):
+        trial = self.create_trial(
+            timezone.now() + timedelta(days=4),
+        )
+
+        process_free_trial(str(trial.pk))
+
+        trial.refresh_from_db()
+        self.assertIsNone(trial.three_day_reminder_sent_at)
+        send_message.assert_not_called()
+
+    @patch("billing.trial_tasks.send_whatsapp_message", return_value=True)
+    def test_whatsapp_request_runs_outside_database_transaction(
+        self,
+        send_message,
+    ):
+        trial = self.create_trial(
+            timezone.now() + timedelta(days=2, hours=1),
+        )
+
+        def check_transaction(*args, **kwargs):
+            self.assertFalse(
+                connection.in_atomic_block,
+                "O envio ao WhatsApp não deve ocorrer dentro de uma transação.",
+            )
+            return True
+
+        send_message.side_effect = check_transaction
+
+        process_free_trial(str(trial.pk))
+
+        trial.refresh_from_db()
+        self.assertIsNotNone(trial.three_day_reminder_sent_at)
+        send_message.assert_called_once()
+
+    @patch("billing.trial_tasks.send_whatsapp_message")
+    def test_does_not_send_notification_for_canceled_trial(
+        self,
+        send_message,
+    ):
+        trial = self.create_trial(
+            timezone.now() - timedelta(hours=1),
+        )
+        trial.status = FreeTrial.STATUS_CANCELED
+        trial.save(update_fields=["status"])
+
+        process_free_trial(str(trial.pk))
+
+        trial.refresh_from_db()
+        self.assertEqual(trial.status, FreeTrial.STATUS_CANCELED)
+        send_message.assert_not_called()

@@ -116,6 +116,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "billing.reminder_tasks.find_subscriptions_near_expiration",
         "schedule": crontab(hour=10, minute=0),
     },
+    "process-free-trials-hourly": {
+        "task": "billing.trial_tasks.process_free_trials",
+        "schedule": 3600.0,
+    },
 }
 
 # Evolution API settings

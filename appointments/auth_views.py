@@ -1,12 +1,14 @@
+from datetime import timedelta
 from django.contrib.auth import login
 from django.contrib.auth.views import LoginView, LogoutView
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.shortcuts import redirect
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import FormView
 
-from billing.models import Subscription
+from billing.models import BillingSettings, FreeTrial, Subscription
 
 from .forms import ProfessionalSignUpForm
 from .models import ProfessionalProfile
@@ -125,6 +127,26 @@ class SignUpView(FormView):
 
             user = form.save()
             profile = ProfessionalProfile.objects.get(user=user)
+
+            if not subscription:
+                billing_settings, _ = BillingSettings.objects.get_or_create(
+                    pk=1,
+                    defaults={
+                        "trial_enabled": True,
+                        "trial_duration_days": 15,
+                    },
+                )
+
+                if billing_settings and billing_settings.trial_enabled:
+                    started_at = timezone.now()
+
+                    FreeTrial.objects.create(
+                        professional=profile,
+                        started_at=started_at,
+                        expires_at=started_at + timedelta(
+                            days=billing_settings.trial_duration_days
+                        ),
+                    )
 
             transaction.on_commit(
                 lambda: send_welcome_email.delay(str(profile.pk))
