@@ -7,7 +7,7 @@ from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
 
-from billing.models import BillingPlan
+from billing.models import BillingPlan, BillingSettings
 
 
 class LandingPageView(TemplateView):
@@ -28,6 +28,20 @@ class LandingPageView(TemplateView):
 
         context["billing_plans"] = billing_plans
         context["billing_plan"] = billing_plans.first()
+
+        billing_settings = BillingSettings.objects.filter(
+            pk=1,
+        ).first()
+
+        context["trial_enabled"] = bool(
+            billing_settings and billing_settings.trial_enabled
+        )
+
+        context["trial_duration_days"] = (
+            billing_settings.trial_duration_days
+            if context["trial_enabled"]
+            else None
+        )
 
         support_phone = re.sub(
             r"\D",

@@ -1,4 +1,4 @@
-{% load static %}
+{% load static l10n %}
 
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta
         name="description"
-        content="Seu período de acesso gratuito ao AvisanoZap terminou."
+        content="Regularize seu acesso ao AvisanoZap e continue gerenciando seus agendamentos."
     >
     <title>Acesso pausado | AvisanoZap</title>
     <link rel="stylesheet" href="{% static 'landing/css/home.css' %}">
@@ -28,23 +28,49 @@
 
                     <p>
                         Fique tranquilo: seus dados, serviços e agendamentos
-                        continuam preservados. Basta regularizar seu acesso
-                        para voltar a utilizar o painel.
+                        continuam preservados. Regularize seu acesso para
+                        voltar a utilizar o painel.
                     </p>
                 </section>
 
                 <section class="pricing-action">
                     <h2>Continue usando o AvisanoZap</h2>
 
-                    <p>
-                        Entre em contato conosco pelo WhatsApp para
-                        conhecer as opções de contratação e reativar
-                        seu acesso.
-                    </p>
+                    {% if billing_plan %}
+                        <p>
+                            Regularize seu acesso e continue aproveitando
+                            todos os recursos do AvisanoZap.
+                        </p>
 
-                    {% if whatsapp_support_url %}
+                        <div class="pricing-value">
+                            R$ {{ billing_plan.amount|floatformat:2|localize }}
+                        </div>
+
+                        <p>
+                            {{ billing_plan.access_days }} dias de acesso.
+                            Pagamento único via Pix, sem cobrança automática.
+                        </p>
+
                         <a
                             class="button button-primary button-full"
+                            href="{% url 'billing:checkout' billing_plan.code %}"
+                        >
+                            Regularizar meu acesso
+                        </a>
+                    {% else %}
+                        <p>
+                            No momento, não há um plano disponível para
+                            contratação. Entre em contato conosco.
+                        </p>
+                    {% endif %}
+
+                    {% if whatsapp_support_url %}
+                        <p class="pricing-note">
+                            Precisa de ajuda?
+                        </p>
+
+                        <a
+                            class="button button-secondary button-full"
                             href="{{ whatsapp_support_url }}"
                             target="_blank"
                             rel="noopener noreferrer"
@@ -57,10 +83,6 @@
                         Seus agendamentos públicos continuam funcionando
                         normalmente.
                     </p>
-
-                    <a href="{% url 'home' %}">
-                        Voltar ao início
-                    </a>
                 </section>
             </div>
         </div>

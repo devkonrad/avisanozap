@@ -8,7 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f7faf8">
 
-    {% with seo_title="AvisanoZap | Sistema de Agendamento e Lembretes pelo WhatsApp" seo_description="Organize seus agendamentos, automatize lembretes pelo WhatsApp e reduza faltas dos seus clientes. Experimente o AvisanoZap." seo_canonical="https://avisanozap.com.br/" %}
+    {% with seo_title="AvisanoZap | Sistema de Agendamento e Lembretes pelo WhatsApp" seo_description="Organize seus agendamentos e automatize lembretes pelo WhatsApp. Experimente o AvisanoZap por dias grátis, sem cobrança automática." seo_canonical="https://avisanozap.com.br/" %}
         {% include "includes/seo_meta.html" %}
     {% endwith %}
 
@@ -120,9 +120,9 @@
                 {% if billing_plan %}
                     <a
                         class="button button-small button-primary"
-                        href="{% url 'billing:checkout' billing_plan.code %}"
+                        href="{% if trial_enabled %}{% url 'accounts:signup' %}{% else %}{% url 'billing:checkout' billing_plan.code %}{% endif %}"
                     >
-                        Adquirir agora
+                        {% if trial_enabled %}Começar grátis{% else %}Adquirir agora{% endif %}
                     </a>
                 {% endif %}
             </nav>
@@ -145,6 +145,52 @@
                         </span>
                     </h1>
 
+                    {% if billing_plan %}
+                        <div class="hero-offer-card">
+                            {% if trial_enabled %}
+                                <span class="hero-offer-label">
+                                    OFERTA ESPECIAL PARA NOVOS CLIENTES
+                                </span>
+
+                                <strong class="hero-offer-highlight">
+                                    {{ trial_duration_days }} DIAS GRÁTIS
+                                </strong>
+
+                                <p class="hero-offer-details">
+                                    Experimente todos os recursos do AvisanoZap.
+                                </p>
+
+                                <p class="hero-offer-price">
+                                    Depois, R$ {{ billing_plan.amount|floatformat:2|localize }}
+                                    por {{ billing_plan.access_days }} dias.
+                                </p>
+
+                                <p class="hero-offer-terms">
+                                    Pagamento único via Pix. Sem cobrança automática.
+                                    Se não quiser continuar, basta não contratar.
+                                </p>
+
+                                
+                                <a
+                                    class="button button-primary hero-offer-button"
+                                    href="{% url 'accounts:signup' %}"
+                                >
+                                    Quero meus {{ trial_duration_days }} dias GRÁTIS
+                                    <span aria-hidden="true">→</span>
+                                </a>
+                            {% else %}
+                                <span class="hero-offer-label">CONHEÇA O AVISANOZAP</span>
+                                <strong class="hero-offer-highlight">
+                                    R$ {{ billing_plan.amount|floatformat:2|localize }}
+                                </strong>
+                                <p class="hero-offer-details">
+                                    {{ billing_plan.access_days }} dias de acesso.
+                                    Pagamento único via Pix.
+                                </p>
+                            {% endif %}
+                        </div>
+                    {% endif %}
+
                     <p class="hero-description">
                         Perde tempo confirmando horários e enviando lembretes
                         manualmente? O AvisanoZap ajuda você a organizar os
@@ -156,9 +202,9 @@
                         {% if billing_plan %}
                             <a
                                 class="button button-primary"
-                                href="{% url 'billing:checkout' billing_plan.code %}"
+                                href="{% if trial_enabled %}{% url 'accounts:signup' %}{% else %}{% url 'billing:checkout' billing_plan.code %}{% endif %}"
                             >
-                                Adquirir agora
+                                {% if trial_enabled %}Começar grátis{% else %}Adquirir agora{% endif %}
                                 <span aria-hidden="true">→</span>
                             </a>
                         {% endif %}
@@ -175,14 +221,6 @@
                         <span class="check-icon" aria-hidden="true">✓</span>
                         Para profissionais autônomos e pequenos negócios.
                     </div>
-
-                    {% if billing_plan %}
-                        <p class="hero-offer-note">
-                            {{ billing_plan.access_days }} dias de acesso por
-                            R$ {{ billing_plan.amount|floatformat:2|localize }}.
-                            Pagamento único via Pix.
-                        </p>
-                    {% endif %}
                 </div>
 
                 <div
@@ -259,8 +297,12 @@
                     <span class="eyebrow">Comece hoje</span>
                     <h2>Mais organização por um preço simples.</h2>
                     <p>
-                        Experimente o AvisanoZap por {{ billing_plan.access_days }} dias
-                        e simplifique a rotina de agendamentos do seu negócio.
+                        {% if trial_enabled %}
+                            Experimente todos os recursos gratuitamente por
+                            {{ trial_duration_days }} dias. Depois, decida se deseja contratar.
+                        {% else %}
+                            Organize seus agendamentos e simplifique a rotina do seu negócio.
+                        {% endif %}
                     </p>
                 </div>
 
@@ -269,7 +311,13 @@
                         <article class="pricing-card">
                             <div class="pricing-main">
                                 <span class="pricing-label">SUA OFERTA</span>
-                                <h3>AvisanoZap por {{ billing_plan.access_days }} dias</h3>
+                                <h3>
+                                    {% if trial_enabled %}
+                                        {{ trial_duration_days }} dias grátis para experimentar
+                                    {% else %}
+                                        AvisanoZap por {{ billing_plan.access_days }} dias
+                                    {% endif %}
+                                </h3>
 
                                 <p>
                                     Tudo o que você precisa para começar a
@@ -298,24 +346,34 @@
                                 </span>
 
                                 <span class="pricing-period">
-                                    {{ billing_plan.access_days }} dias de acesso · Pagamento único
+                                    {% if trial_enabled %}
+                                        Depois do período grátis: {{ billing_plan.access_days }} dias de acesso
+                                    {% else %}
+                                        {{ billing_plan.access_days }} dias de acesso
+                                    {% endif %}
                                 </span>
 
                                 <div class="pricing-payment">
-                                    Pagamento via Pix
+                                    Pagamento único via Pix
                                 </div>
 
                                 <a
                                     class="button button-primary button-full"
-                                    href="{% url 'billing:checkout' billing_plan.code %}"
+                                    href="{% if trial_enabled %}{% url 'accounts:signup' %}{% else %}{% url 'billing:checkout' billing_plan.code %}{% endif %}"
                                 >
-                                    Adquirir agora
+                                    {% if trial_enabled %}Criar conta grátis{% else %}Adquirir agora{% endif %}
                                     <span aria-hidden="true">→</span>
                                 </a>
 
                                 <p class="pricing-note">
-                                    Seu acesso será liberado após a confirmação
-                                    do pagamento.
+                                    {% if trial_enabled %}
+                                        Você não paga nada para começar. Não há cobrança automática.
+                                        Se não quiser continuar, basta não contratar.
+                                        Ao terminar o período grátis, o acesso ao painel será bloqueado.
+                                    {% else %}
+                                        Seu acesso será liberado após a confirmação
+                                        do pagamento.
+                                    {% endif %}
                                 </p>
                             </div>
                         </article>
@@ -467,9 +525,13 @@
                     {% if billing_plan %}
                         <a
                             class="text-link"
-                            href="{% url 'billing:checkout' billing_plan.code %}"
+                            href="{% if trial_enabled %}{% url 'accounts:signup' %}{% else %}{% url 'billing:checkout' billing_plan.code %}{% endif %}"
                         >
-                            Adquirir por R$ {{ billing_plan.amount|floatformat:2|localize }}
+                            {% if trial_enabled %}
+                                Começar grátis · {{ trial_duration_days }} dias
+                            {% else %}
+                                Adquirir por R$ {{ billing_plan.amount|floatformat:2|localize }}
+                            {% endif %}
                             <span aria-hidden="true">→</span>
                         </a>
                     {% endif %}
@@ -544,9 +606,9 @@
                 {% if billing_plan %}
                     <a
                         class="button button-primary audience-cta"
-                        href="{% url 'billing:checkout' billing_plan.code %}"
+                        href="{% if trial_enabled %}{% url 'accounts:signup' %}{% else %}{% url 'billing:checkout' billing_plan.code %}{% endif %}"
                     >
-                        Adquirir agora
+                        {% if trial_enabled %}Começar grátis{% else %}Adquirir agora{% endif %}
                         <span aria-hidden="true">→</span>
                     </a>
                 {% endif %}
@@ -558,20 +620,33 @@
                 <div>
                     <span class="eyebrow eyebrow-light">Sua rotina merece isso</span>
                     <h2>Que tal ter mais tempo para o que realmente importa?</h2>
-                    <p>
-                        PROMOÇÃO: Comece com {{ billing_plan.access_days }} dias de acesso
-                        ao AvisanoZap por R$ {{ billing_plan.amount|floatformat:2|localize }},
-                        com pagamento único via Pix.
-                    </p>
+                    {% if billing_plan %}
+                        <p>
+                            {% if trial_enabled %}
+                                Comece com {{ trial_duration_days }} dias grátis.
+                                Depois, se quiser continuar, contrate por
+                                R$ {{ billing_plan.amount|floatformat:2|localize }}
+                                por {{ billing_plan.access_days }} dias.
+                                Pagamento único via Pix, sem cobrança automática.
+                            {% else %}
+                                Tenha acesso ao AvisanoZap por
+                                {{ billing_plan.access_days }} dias por
+                                R$ {{ billing_plan.amount|floatformat:2|localize }},
+                                com pagamento único via Pix.
+                            {% endif %}
+                        </p>
+                    {% else %}
+                        <p>Conheça o AvisanoZap e simplifique sua rotina de atendimentos.</p>
+                    {% endif %}
                 </div>
 
                 <div class="final-cta-actions">
                     {% if billing_plan %}
                         <a
                             class="button button-light"
-                            href="{% url 'billing:checkout' billing_plan.code %}"
+                            href="{% if trial_enabled %}{% url 'accounts:signup' %}{% else %}{% url 'billing:checkout' billing_plan.code %}{% endif %}"
                         >
-                            Adquirir agora
+                            {% if trial_enabled %}Começar grátis{% else %}Adquirir agora{% endif %}
                             <span aria-hidden="true">→</span>
                         </a>
                     {% endif %}
@@ -638,16 +713,20 @@
         <div class="mobile-cta-content">
             {% if billing_plan %}
                 <span class="mobile-cta-text">
-                    <b>Promoção:</b>
-                    {{ billing_plan.access_days }} dias por
-                    R$ {{ billing_plan.amount|floatformat:2|localize }} via Pix
+                    {% if trial_enabled %}
+                        <b>{{ trial_duration_days }} dias grátis</b>
+                        · Depois R$ {{ billing_plan.amount|floatformat:2|localize }}
+                    {% else %}
+                        <b>{{ billing_plan.access_days }} dias</b>
+                        por R$ {{ billing_plan.amount|floatformat:2|localize }}
+                    {% endif %}
                 </span>
 
                 <a
                     class="button button-primary"
-                    href="{% url 'billing:checkout' billing_plan.code %}"
+                    href="{% if trial_enabled %}{% url 'accounts:signup' %}{% else %}{% url 'billing:checkout' billing_plan.code %}{% endif %}"
                 >
-                    Adquirir agora
+                    {% if trial_enabled %}Começar grátis{% else %}Adquirir agora{% endif %}
                 </a>
             {% endif %}
         </div>
