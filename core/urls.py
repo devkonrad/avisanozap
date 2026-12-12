@@ -11,6 +11,7 @@ from appointments.views import (
     cancel_appointment_view,
     evolution_webhook_view,
     professional_profile_view,
+    send_test_reminder_view,
     public_schedule_view,
     service_create_view,
     service_edit_view,
@@ -64,6 +65,11 @@ urlpatterns = [
         name="cancel_appointment",
     ),
     path("billing/", include("billing.urls")),
+    path(
+        "dashboard/reminder-test/",
+        send_test_reminder_view,
+        name="send_test_reminder",
+    ),
     path(
         "dashboard/profile/",
         professional_profile_view,
