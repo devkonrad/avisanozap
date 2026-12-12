@@ -41,6 +41,10 @@ def _dashboard_activation_context(request, profile):
     public_url = request.build_absolute_uri(
         reverse("public_schedule", kwargs={"slug": profile.slug})
     )
+    # Link compartilhado nunca pode sair http:// em produção, mesmo
+    # se o proxy não repassar o X-Forwarded-Proto.
+    if not settings.DEBUG and public_url.startswith("http://"):
+        public_url = "https://" + public_url[len("http://"):]
     has_service = profile.services.exists()
     has_appointment = Appointment.objects.filter(
         professional=profile
