@@ -241,14 +241,18 @@
                             Data e horário desejados
                         </label>
                         <input
-                            type="datetime-local"
+                            type="text"
                             id="start-datetime"
                             name="start_datetime"
                             required
+                            inputmode="numeric"
+                            autocomplete="off"
+                            placeholder="dd/mm/aaaa hh:mm"
+                            aria-describedby="datetime-help"
                             class="form-field"
                         >
-                        <p class="mt-2 text-xs leading-5 text-slate-500">
-                            O horário será informado conforme o horário local do seu dispositivo.
+                        <p id="datetime-help" class="mt-2 text-xs leading-5 text-slate-500">
+                            Use o formato dd/mm/aaaa hh:mm (24 horas). Ex.: 25/12/2026 14:30
                         </p>
                     </div>
 
@@ -390,16 +394,27 @@
             whatsappError.classList.add('hidden');
         });
 
-        function setMinimumDateTime() {
-            const now = new Date();
-            const localDateTime = new Date(
-                now.getTime() - now.getTimezoneOffset() * 60000
-            ).toISOString().slice(0, 16);
-
-            datetimeInput.min = localDateTime;
+        function parseBrazilianDateTime(value) {
+            const match = value.trim().match(
+                /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/
+            );
+            if (!match) {
+                return null;
+            }
+            const [, day, month, year, hour, minute] = match.map(Number);
+            const date = new Date(year, month - 1, day, hour, minute);
+            // Rejeita datas impossíveis (ex.: 31/02) que o Date "corrige".
+            if (
+                date.getDate() !== day ||
+                date.getMonth() !== month - 1 ||
+                date.getFullYear() !== year ||
+                date.getHours() !== hour ||
+                date.getMinutes() !== minute
+            ) {
+                return null;
+            }
+            return date;
         }
-
-        setMinimumDateTime();
 
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
@@ -415,7 +430,16 @@
                 return;
             }
 
-            if (new Date(datetimeInput.value) <= new Date()) {
+            const startDateTime = parseBrazilianDateTime(datetimeInput.value);
+
+            if (!startDateTime) {
+                formError.textContent = 'Informe a data e o horário no formato dd/mm/aaaa hh:mm. Ex.: 25/12/2026 14:30';
+                formError.classList.remove('hidden');
+                datetimeInput.focus();
+                return;
+            }
+
+            if (startDateTime <= new Date()) {
                 formError.textContent = 'Escolha uma data e um horário futuros.';
                 formError.classList.remove('hidden');
                 return;
@@ -463,7 +487,6 @@
                 }
 
                 form.reset();
-                setMinimumDateTime();
                 form.classList.add('hidden');
                 successMessage.classList.remove('hidden');
             } catch (error) {
