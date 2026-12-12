@@ -279,11 +279,8 @@ class DashboardAppointmentForm(forms.ModelForm):
                 attrs={"placeholder": "(11) 99999-9999"}
             ),
             "start_datetime": forms.DateTimeInput(
-                attrs={
-                    "placeholder": "dd/mm/aaaa hh:mm",
-                    "inputmode": "numeric",
-                },
-                format="%d/%m/%Y %H:%M",
+                attrs={"type": "datetime-local"},
+                format="%Y-%m-%dT%H:%M",
             ),
         }
 
@@ -295,12 +292,11 @@ class DashboardAppointmentForm(forms.ModelForm):
             .order_by("name")
         )
         self.fields["start_datetime"].input_formats = [
-            "%d/%m/%Y %H:%M",
-            "%d/%m/%Y %H:%M:%S",
             "%Y-%m-%dT%H:%M",
+            "%Y-%m-%dT%H:%M:%S",
         ]
         self.fields["start_datetime"].help_text = (
-            "Formato: dd/mm/aaaa hh:mm (24h). Ex.: 22/12/2026 14:30"
+            "Escolha a data e o horário no seletor."
         )
 
     def clean_client_name(self):
@@ -320,9 +316,14 @@ class DashboardAppointmentForm(forms.ModelForm):
         start_datetime = self.cleaned_data["start_datetime"]
 
         if timezone.is_naive(start_datetime):
-            return timezone.make_aware(
+            start_datetime = timezone.make_aware(
                 start_datetime,
                 timezone.get_current_timezone(),
+            )
+
+        if start_datetime <= timezone.now():
+            raise forms.ValidationError(
+                "Escolha uma data e um horário futuros."
             )
 
         return start_datetime
