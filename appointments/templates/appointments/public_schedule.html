@@ -185,7 +185,7 @@
                                 value="{{ service.id }}"
                                 data-duration="{{ service.duration_minutes }}"
                             >
-                                {{ service.name }} — R$ {{ service.price }} · {{ service.duration_minutes }} min
+                                {{ service.name }} — R$ {{ service.price|floatformat:2 }} · {{ service.duration_minutes }} min
                             </option>
                             {% endfor %}
                         </select>

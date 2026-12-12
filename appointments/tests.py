@@ -345,3 +345,63 @@ class ProcessPendingRemindersTests(TestCase):
 
         self.assertEqual(self.reminder.status, "PENDING")
         send_message.assert_not_called()
+
+
+class ActivationTrialTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="barbearia",
+            email="barbearia@example.com",
+            password="SafeTestPassword123!",
+            first_name="Barbearia Teste",
+        )
+        self.profile = ProfessionalProfile.objects.create(
+            user=self.user,
+            whatsapp_number="11999999999",
+            slug="barbearia-teste",
+        )
+        now = timezone.now()
+        FreeTrial.objects.create(
+            professional=self.profile,
+            status=FreeTrial.STATUS_ACTIVE,
+            started_at=now,
+            expires_at=now + timedelta(days=15),
+        )
+        self.client.force_login(self.user)
+
+    def test_service_price_accepts_brazilian_comma(self):
+        from appointments.forms import ServiceForm
+
+        for raw, expected in [
+            ("45,50", Decimal("45.50")),
+            ("45.50", Decimal("45.50")),
+            ("1.234,56", Decimal("1234.56")),
+        ]:
+            form = ServiceForm(
+                data={
+                    "name": "Corte",
+                    "duration_minutes": 40,
+                    "price": raw,
+                    "is_active": True,
+                }
+            )
+            self.assertTrue(form.is_valid(), form.errors)
+            self.assertEqual(form.cleaned_data["price"], expected)
+
+    def test_dashboard_shows_public_link_trial_and_checklist(self):
+        response = self.client.get(reverse("appointments_dashboard"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "/barbearia-teste/")
+        self.assertContains(response, "Copiar link")
+        self.assertContains(response, "Ver página")
+        self.assertContains(response, "período gratuito")
+        self.assertContains(response, "R$ 19,90 por 30 dias via Pix")
+        self.assertContains(response, "Primeiros passos")
+        self.assertContains(response, "Crie seu primeiro serviço")
+
+    def test_dashboard_filter_accepts_brazilian_date(self):
+        response = self.client.get(
+            reverse("appointments_dashboard"),
+            {"date_from": "01/12/2026", "date_to": "31/12/2026"},
+        )
+        self.assertEqual(response.status_code, 200)
