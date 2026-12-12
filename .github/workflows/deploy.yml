@@ -1,8 +1,15 @@
 
-name: Deploy to production
+name: CI and deploy to production
 
 on:
   push:
+    branches:
+      - main
+      - "feat/**"
+      - "fix/**"
+      - "ci/**"
+      - "chore/**"
+  pull_request:
     branches:
       - main
   workflow_dispatch:
@@ -85,6 +92,7 @@ jobs:
 
   deploy:
     name: Deploy application
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     needs: test
 
