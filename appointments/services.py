@@ -67,13 +67,48 @@ def normalize_brazilian_phone(number: str) -> str:
     return f"55{digits[:2]}{subscriber}"
 
 
-def send_whatsapp_message(number: str, text: str) -> bool:
-    """Send a text message through the Evolution API."""
+def _masked_phone(number):
+    return f"***{number[-4:]}" if len(number) >= 4 else "***"
+
+
+def get_evolution_connection_state():
+    """Return (ok, detail) for the configured Evolution instance.
+
+    Detail is safe to log/show: it never includes the API key.
+    """
+    url = (
+        f'{settings.EVOLUTION_API_URL.rstrip("/")}'
+        f'/instance/connectionState/{settings.EVOLUTION_INSTANCE_NAME}'
+    )
+    try:
+        response = requests.get(
+            url,
+            headers={"apikey": settings.EVOLUTION_API_KEY},
+            timeout=10,
+        )
+    except requests.RequestException as exc:
+        return False, f"Evolution unreachable: {type(exc).__name__}"
+
+    if not response.ok:
+        return False, f"Evolution connectionState HTTP {response.status_code}"
+
+    try:
+        payload = response.json()
+    except ValueError:
+        return False, "Evolution connectionState returned invalid JSON"
+
+    instance = payload.get("instance", payload) if isinstance(payload, dict) else {}
+    state = instance.get("state") or instance.get("connectionStatus") or "unknown"
+    return state in {"open", "connected"}, f"Evolution instance state: {state}"
+
+
+def send_whatsapp_message_with_result(number: str, text: str):
+    """Send text and return (sent, safe_failure_reason)."""
     try:
         number = normalize_brazilian_phone(number)
     except (ValueError, TypeError):
         logger.exception("Invalid WhatsApp number.")
-        return False
+        return False, "invalid_phone"
 
     url = (
         f'{settings.EVOLUTION_API_URL.rstrip("/")}'
@@ -83,37 +118,35 @@ def send_whatsapp_message(number: str, text: str) -> bool:
         "apikey": settings.EVOLUTION_API_KEY,
         "Content-Type": "application/json",
     }
-    payload = {
-        "number": number,
-        "text": text,
-    }
+    payload = {"number": number, "text": text}
 
     try:
-        response = requests.post(
-            url,
-            json=payload,
-            headers=headers,
-            timeout=10,
-        )
-    except requests.RequestException:
+        response = requests.post(url, json=payload, headers=headers, timeout=10)
+    except requests.RequestException as exc:
         logger.exception(
             "Evolution API request failed for number %s.",
-            number,
+            _masked_phone(number),
         )
-        return False
+        return False, f"evolution_unreachable:{type(exc).__name__}"
 
     if not response.ok:
+        # Response bodies can contain provider details; keep only status
+        # in persistent storage/logs to avoid leaking sensitive data.
         logger.error(
-            "Evolution API returned HTTP %s for number %s: %s",
+            "Evolution API returned HTTP %s for number %s.",
             response.status_code,
-            number,
-            response.text[:1000],
+            _masked_phone(number),
         )
-        return False
+        return False, f"evolution_http_{response.status_code}"
 
-    logger.info("WhatsApp message sent successfully to %s.", number)
-    return True
+    logger.info("WhatsApp message sent successfully to %s.", _masked_phone(number))
+    return True, ""
 
+
+def send_whatsapp_message(number: str, text: str) -> bool:
+    """Send a text message through the Evolution API."""
+    sent, _ = send_whatsapp_message_with_result(number, text)
+    return sent
 
 def send_whatsapp_poll(
     number: str,
