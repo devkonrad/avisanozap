@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import math
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -28,7 +29,11 @@ from .models import (
     Service,
     WhatsAppReminder,
 )
-from .services import normalize_brazilian_phone, send_whatsapp_message
+from .services import (
+    build_reminder_message,
+    normalize_brazilian_phone,
+    send_whatsapp_message,
+)
 from .tasks import send_appointment_notifications
 from billing.decorators import professional_access_required
 
@@ -66,7 +71,23 @@ def _dashboard_activation_context(request, profile):
             0, math.ceil(remaining.total_seconds() / 86400)
         )
 
+    professional_name = (
+        profile.user.get_full_name().strip()
+        or profile.user.username
+    )
+    first_service = profile.services.order_by("name").first()
+    reminder_preview = build_reminder_message(
+        client_name="Maria",
+        service_name=(
+            first_service.name if first_service else "Corte de cabelo"
+        ),
+        professional_name=professional_name,
+        start_datetime=timezone.now() + timedelta(days=1),
+        professional_whatsapp=profile.whatsapp_number,
+    )
+
     return {
+        "reminder_preview": reminder_preview,
         "public_schedule_url": public_url,
         "trial_days_remaining": trial_days_remaining,
         "onboarding_steps": [
@@ -91,6 +112,91 @@ def _dashboard_activation_context(request, profile):
         ],
         "onboarding_complete": has_service and has_appointment,
     }
+
+REMINDER_TEST_COOLDOWN = timedelta(minutes=5)
+
+
+@login_required
+@professional_access_required
+@require_POST
+def send_test_reminder_view(request):
+    """Send a real reminder test to the professional's own WhatsApp."""
+    now = timezone.now()
+    with transaction.atomic():
+        profile = get_object_or_404(
+            ProfessionalProfile.objects.select_for_update().select_related(
+                "user"
+            ),
+            user=request.user,
+        )
+        last_attempt = profile.reminder_test_last_attempt_at
+        if last_attempt and now - last_attempt < REMINDER_TEST_COOLDOWN:
+            wait_seconds = int(
+                (REMINDER_TEST_COOLDOWN - (now - last_attempt))
+                .total_seconds()
+            )
+            wait_minutes = max(1, math.ceil(wait_seconds / 60))
+            messages.warning(
+                request,
+                "Você já pediu um teste há pouco. "
+                f"Aguarde cerca de {wait_minutes} minuto(s) "
+                "para testar de novo.",
+            )
+            return redirect("appointments_dashboard")
+        if not profile.whatsapp_number:
+            messages.error(
+                request,
+                "Cadastre seu WhatsApp em Meus dados para receber "
+                "o teste de lembrete.",
+            )
+            return redirect("professional_profile")
+        profile.reminder_test_last_attempt_at = now
+        profile.save(update_fields=["reminder_test_last_attempt_at"])
+        professional_name = (
+            profile.user.get_full_name().strip()
+            or profile.user.username
+        )
+        first_service = profile.services.order_by("name").first()
+        whatsapp_number = profile.whatsapp_number
+        preview = build_reminder_message(
+            client_name="Maria",
+            service_name=(
+                first_service.name
+                if first_service
+                else "Corte de cabelo"
+            ),
+            professional_name=professional_name,
+            start_datetime=now + timedelta(days=1),
+            professional_whatsapp=whatsapp_number,
+        )
+
+    text = (
+        "🧪 *Teste do AvisanoZap*\n"
+        "É assim que seu cliente recebe o lembrete:\n\n"
+        f"{preview}"
+    )
+    try:
+        sent = send_whatsapp_message(number=whatsapp_number, text=text)
+    except Exception:
+        logger.exception(
+            "Unexpected error sending reminder test for profile %s.",
+            profile.id,
+        )
+        sent = False
+    if sent:
+        messages.success(
+            request,
+            "Teste enviado! Confira seu WhatsApp: é assim que "
+            "seu cliente recebe o lembrete.",
+        )
+    else:
+        messages.error(
+            request,
+            "Não conseguimos enviar o teste agora. Confira se o "
+            "WhatsApp em Meus dados está correto e tente de novo "
+            "em alguns minutos.",
+        )
+    return redirect("appointments_dashboard")
 
 
 def public_schedule_view(request, slug):

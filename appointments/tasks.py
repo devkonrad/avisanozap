@@ -11,7 +11,7 @@ from .models import (
     ReminderTestConfiguration,
     WhatsAppReminder,
 )
-from .services import send_whatsapp_message
+from .services import build_reminder_message, send_whatsapp_message
 
 logger = logging.getLogger(__name__)
 
@@ -138,10 +138,6 @@ def process_pending_reminders():
                 if appointment.service
                 else "Atendimento"
             )
-            date_formatted = timezone.localtime(
-                appointment.start_datetime
-            ).strftime("%d/%m/%Y às %H:%M")
-
             professional = appointment.professional
             professional_name = (
                 professional.user.get_full_name()
@@ -149,30 +145,12 @@ def process_pending_reminders():
                 if professional.user_id
                 else professional.slug
             )
-
-            if professional.whatsapp_number:
-                professional_whatsapp = "".join(
-                    character
-                    for character in professional.whatsapp_number
-                    if character.isdigit()
-                )
-                contact_message = (
-                    f"Entre em contato com o profissional "
-                    f"*{professional_name}* pelo WhatsApp:\n"
-                    f"https://wa.me/{professional_whatsapp}"
-                )
-            else:
-                contact_message = (
-                    f"Para reagendar ou desmarcar, entre em contato "
-                    f"diretamente com o profissional "
-                    f"*{professional_name}*."
-                )
-
-            message = (
-                f"Olá, {appointment.client_name}! 👋\n\n"
-                f"Passando para lembrar do seu agendamento de "
-                f"*{service_name}* para *{date_formatted}*.\n\n"
-                f"{contact_message}"
+            message = build_reminder_message(
+                client_name=appointment.client_name,
+                service_name=service_name,
+                professional_name=professional_name,
+                start_datetime=appointment.start_datetime,
+                professional_whatsapp=professional.whatsapp_number,
             )
 
             success = send_whatsapp_message(

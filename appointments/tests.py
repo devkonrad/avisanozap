@@ -537,3 +537,84 @@ class ResidueFixesTests(TestCase):
             response,
             "http://www.avisanozap.com.br/barbearia-residuos/",
         )
+
+
+class ReminderPreviewAndTestTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="lembrete",
+            email="lembrete@example.com",
+            password="SafeTestPassword123!",
+            first_name="Barbearia Lembrete",
+        )
+        self.profile = ProfessionalProfile.objects.create(
+            user=self.user,
+            whatsapp_number="11999999999",
+            slug="barbearia-lembrete",
+        )
+        now = timezone.now()
+        FreeTrial.objects.create(
+            professional=self.profile,
+            status=FreeTrial.STATUS_ACTIVE,
+            started_at=now,
+            expires_at=now + timedelta(days=15),
+        )
+        self.client.force_login(self.user)
+
+    def test_dashboard_shows_reminder_preview_and_test_button(self):
+        response = self.client.get(reverse("appointments_dashboard"))
+        self.assertContains(response, "Como seu cliente recebe o lembrete")
+        self.assertContains(response, "Olá, Maria!")
+        self.assertContains(response, "Corte de cabelo")
+        self.assertContains(response, "https://wa.me/5511999999999")
+        self.assertContains(
+            response, "Testar lembrete no meu WhatsApp"
+        )
+
+    @patch("appointments.views.send_whatsapp_message", return_value=True)
+    def test_sends_real_test_to_professional_whatsapp(self, send_message):
+        response = self.client.post(
+            reverse("send_test_reminder"), follow=True
+        )
+        self.assertContains(response, "Teste enviado!")
+        send_message.assert_called_once()
+        self.assertEqual(
+            send_message.call_args.kwargs["number"], "11999999999"
+        )
+        self.assertIn(
+            "Teste do AvisanoZap",
+            send_message.call_args.kwargs["text"],
+        )
+        self.assertIn(
+            "Olá, Maria!", send_message.call_args.kwargs["text"]
+        )
+        self.profile.refresh_from_db()
+        self.assertIsNotNone(
+            self.profile.reminder_test_last_attempt_at
+        )
+
+    @patch("appointments.views.send_whatsapp_message", return_value=True)
+    def test_rate_limit_blocks_second_test(self, send_message):
+        self.client.post(reverse("send_test_reminder"))
+        response = self.client.post(
+            reverse("send_test_reminder"), follow=True
+        )
+        self.assertContains(response, "já pediu um teste há pouco")
+        send_message.assert_called_once()
+
+    @patch("appointments.views.send_whatsapp_message", return_value=False)
+    def test_failure_shows_clear_feedback(self, send_message):
+        response = self.client.post(
+            reverse("send_test_reminder"), follow=True
+        )
+        self.assertContains(
+            response, "Não conseguimos enviar o teste agora"
+        )
+
+    def test_test_requires_login_and_post(self):
+        self.client.logout()
+        response = self.client.post(reverse("send_test_reminder"))
+        self.assertEqual(response.status_code, 302)
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("send_test_reminder"))
+        self.assertEqual(response.status_code, 405)
