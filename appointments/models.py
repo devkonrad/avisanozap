@@ -154,6 +154,11 @@ class WhatsAppReminder(models.Model):
         blank=True,
         editable=False,
     )
+    failure_reason = models.CharField(
+        max_length=500,
+        blank=True,
+        editable=False,
+    )
 
     @property
     def display_label(self):
