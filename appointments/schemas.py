@@ -28,6 +28,7 @@ class AppointmentCreateSchema(Schema):
     client_whatsapp: str
     start_datetime: datetime
 
+
 class AppointmentSchema(Schema):
     id: UUID
     client_name: str

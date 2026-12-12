@@ -245,10 +245,12 @@
                             id="start-datetime"
                             name="start_datetime"
                             required
+                            autocomplete="off"
+                            aria-describedby="datetime-help"
                             class="form-field"
                         >
-                        <p class="mt-2 text-xs leading-5 text-slate-500">
-                            O horário será informado conforme o horário local do seu dispositivo.
+                        <p id="datetime-help" class="mt-2 text-xs leading-5 text-slate-500">
+                            Toque para escolher a data e o horário no calendário.
                         </p>
                     </div>
 
@@ -318,6 +320,8 @@
         const submitLabel = document.getElementById('submit-label');
         const successMessage = document.getElementById('success-message');
         const datetimeInput = document.getElementById('start-datetime');
+        const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+        datetimeInput.min = nowLocal.toISOString().slice(0, 16);
 
         function formatBrazilianPhone(value) {
             let digits = value.replace(/\D/g, '');
@@ -390,17 +394,6 @@
             whatsappError.classList.add('hidden');
         });
 
-        function setMinimumDateTime() {
-            const now = new Date();
-            const localDateTime = new Date(
-                now.getTime() - now.getTimezoneOffset() * 60000
-            ).toISOString().slice(0, 16);
-
-            datetimeInput.min = localDateTime;
-        }
-
-        setMinimumDateTime();
-
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
 
@@ -415,7 +408,18 @@
                 return;
             }
 
-            if (new Date(datetimeInput.value) <= new Date()) {
+            const startDateTime = datetimeInput.value
+                ? new Date(datetimeInput.value)
+                : null;
+
+            if (!startDateTime || Number.isNaN(startDateTime.getTime())) {
+                formError.textContent = 'Escolha a data e o horário no calendário.';
+                formError.classList.remove('hidden');
+                datetimeInput.focus();
+                return;
+            }
+
+            if (startDateTime <= new Date()) {
                 formError.textContent = 'Escolha uma data e um horário futuros.';
                 formError.classList.remove('hidden');
                 return;
@@ -463,7 +467,6 @@
                 }
 
                 form.reset();
-                setMinimumDateTime();
                 form.classList.add('hidden');
                 successMessage.classList.remove('hidden');
             } catch (error) {

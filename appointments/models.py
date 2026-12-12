@@ -46,7 +46,13 @@ class Service(models.Model):
     is_active = models.BooleanField(default=True)
 
     def __str__(self):
-        return f"{self.name} - R$ {self.price}"
+        price = (
+            f"{self.price:,.2f}"
+            .replace(",", "X")
+            .replace(".", ",")
+            .replace("X", ".")
+        )
+        return f"{self.name} - R$ {price}"
 
 
 class Availability(models.Model):

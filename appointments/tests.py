@@ -3,7 +3,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -399,9 +399,141 @@ class ActivationTrialTests(TestCase):
         self.assertContains(response, "Primeiros passos")
         self.assertContains(response, "Crie seu primeiro serviço")
 
-    def test_dashboard_filter_accepts_brazilian_date(self):
+    def test_dashboard_filter_uses_native_date_selector(self):
         response = self.client.get(
             reverse("appointments_dashboard"),
-            {"date_from": "01/12/2026", "date_to": "31/12/2026"},
+            {"date_from": "2026-12-01", "date_to": "2026-12-31"},
         )
         self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'type="date"')
+        self.assertContains(response, 'value="2026-12-01"')
+        self.assertNotContains(response, 'placeholder="dd/mm/aaaa"')
+
+
+class ResidueFixesTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="residuos",
+            email="residuos@example.com",
+            password="SafeTestPassword123!",
+            first_name="Barbearia Resíduos",
+        )
+        self.profile = ProfessionalProfile.objects.create(
+            user=self.user,
+            whatsapp_number="11999999999",
+            slug="barbearia-residuos",
+        )
+        now = timezone.now()
+        FreeTrial.objects.create(
+            professional=self.profile,
+            status=FreeTrial.STATUS_ACTIVE,
+            started_at=now,
+            expires_at=now + timedelta(days=15),
+        )
+        from appointments.models import Service
+
+        self.service = Service.objects.create(
+            professional=self.profile,
+            name="Corte de cabelo",
+            duration_minutes=40,
+            price=Decimal("45.50"),
+        )
+
+    def test_service_label_uses_brazilian_price(self):
+        self.assertEqual(
+            str(self.service),
+            "Corte de cabelo - R$ 45,50",
+        )
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("appointment_create"))
+        self.assertContains(response, "R$ 45,50")
+        self.assertNotContains(response, "R$ 45.50")
+
+    def test_public_page_uses_native_datetime_selector(self):
+        response = self.client.get(
+            reverse(
+                "public_schedule",
+                kwargs={"slug": self.profile.slug},
+            )
+        )
+        self.assertContains(response, 'type="datetime-local"')
+        self.assertNotContains(response, 'placeholder="dd/mm/aaaa hh:mm"')
+        self.assertNotContains(
+            response,
+            "Use o formato dd/mm/aaaa hh:mm",
+        )
+
+    def test_dashboard_form_uses_native_selector_and_rejects_past(self):
+        from appointments.forms import DashboardAppointmentForm
+
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("appointment_create"))
+        self.assertContains(response, 'type="datetime-local"')
+        self.assertNotContains(response, 'placeholder="dd/mm/aaaa hh:mm"')
+
+        past = (timezone.now() - timedelta(days=1)).strftime(
+            "%Y-%m-%dT%H:%M"
+        )
+        form = DashboardAppointmentForm(
+            data={
+                "client_name": "Cliente",
+                "client_whatsapp": "11999999999",
+                "service": str(self.service.id),
+                "start_datetime": past,
+            },
+            professional=self.profile,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("start_datetime", form.errors)
+
+        free_text = DashboardAppointmentForm(
+            data={
+                "client_name": "Cliente",
+                "client_whatsapp": "11999999999",
+                "service": str(self.service.id),
+                "start_datetime": "amanhã de manhã",
+            },
+            professional=self.profile,
+        )
+        self.assertFalse(free_text.is_valid())
+        self.assertIn("start_datetime", free_text.errors)
+
+    def test_api_accepts_selector_iso_and_rejects_free_text(self):
+        from pydantic import ValidationError
+
+        from appointments.schemas import AppointmentCreateSchema
+
+        base = {
+            "professional_id": str(self.profile.id),
+            "service_id": str(self.service.id),
+            "client_name": "Cliente",
+            "client_whatsapp": "11999999999",
+        }
+        iso = AppointmentCreateSchema(
+            **base, start_datetime="2026-12-25T14:30"
+        )
+        self.assertEqual(
+            iso.start_datetime.strftime("%Y-%m-%d %H:%M"),
+            "2026-12-25 14:30",
+        )
+        with self.assertRaises(ValidationError):
+            AppointmentCreateSchema(
+                **base, start_datetime="amanhã de manhã"
+            )
+
+    @override_settings(DEBUG=False)
+    def test_public_link_is_https_behind_proxy(self):
+        self.client.force_login(self.user)
+        response = self.client.get(
+            reverse("appointments_dashboard"),
+            HTTP_X_FORWARDED_PROTO="https",
+            HTTP_X_FORWARDED_HOST="www.avisanozap.com.br",
+        )
+        self.assertContains(
+            response,
+            "https://www.avisanozap.com.br/barbearia-residuos/",
+        )
+        self.assertNotContains(
+            response,
+            "http://www.avisanozap.com.br/barbearia-residuos/",
+        )
