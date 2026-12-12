@@ -766,3 +766,34 @@ textarea {
         width: 100%;
     }
 }
+
+.activation-panel {
+    background: #fff;
+    border: 1px solid #e3e8e3;
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+.trial-banner { border-left: 6px solid #1f9d55; }
+.activation-panel h2 { margin-top: 0; }
+.public-link-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.public-link-row input {
+    flex: 1 1 280px;
+    padding: 10px 12px;
+    border: 1px solid #cfd8cf;
+    border-radius: 10px;
+}
+.onboarding-checklist { padding-left: 20px; }
+.onboarding-checklist li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0;
+    flex-wrap: wrap;
+}
+.onboarding-checklist .is-done { color: #1f7a43; }
+.copy-feedback { color: #1f7a43; font-weight: 600; }
