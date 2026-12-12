@@ -241,18 +241,16 @@
                             Data e horário desejados
                         </label>
                         <input
-                            type="text"
+                            type="datetime-local"
                             id="start-datetime"
                             name="start_datetime"
                             required
-                            inputmode="numeric"
                             autocomplete="off"
-                            placeholder="dd/mm/aaaa hh:mm"
                             aria-describedby="datetime-help"
                             class="form-field"
                         >
                         <p id="datetime-help" class="mt-2 text-xs leading-5 text-slate-500">
-                            Use o formato dd/mm/aaaa hh:mm (24 horas). Ex.: 25/12/2026 14:30
+                            Toque para escolher a data e o horário no calendário.
                         </p>
                     </div>
 
@@ -322,6 +320,8 @@
         const submitLabel = document.getElementById('submit-label');
         const successMessage = document.getElementById('success-message');
         const datetimeInput = document.getElementById('start-datetime');
+        const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+        datetimeInput.min = nowLocal.toISOString().slice(0, 16);
 
         function formatBrazilianPhone(value) {
             let digits = value.replace(/\D/g, '');
@@ -394,28 +394,6 @@
             whatsappError.classList.add('hidden');
         });
 
-        function parseBrazilianDateTime(value) {
-            const match = value.trim().match(
-                /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/
-            );
-            if (!match) {
-                return null;
-            }
-            const [, day, month, year, hour, minute] = match.map(Number);
-            const date = new Date(year, month - 1, day, hour, minute);
-            // Rejeita datas impossíveis (ex.: 31/02) que o Date "corrige".
-            if (
-                date.getDate() !== day ||
-                date.getMonth() !== month - 1 ||
-                date.getFullYear() !== year ||
-                date.getHours() !== hour ||
-                date.getMinutes() !== minute
-            ) {
-                return null;
-            }
-            return date;
-        }
-
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
 
@@ -430,10 +408,12 @@
                 return;
             }
 
-            const startDateTime = parseBrazilianDateTime(datetimeInput.value);
+            const startDateTime = datetimeInput.value
+                ? new Date(datetimeInput.value)
+                : null;
 
-            if (!startDateTime) {
-                formError.textContent = 'Informe a data e o horário no formato dd/mm/aaaa hh:mm. Ex.: 25/12/2026 14:30';
+            if (!startDateTime || Number.isNaN(startDateTime.getTime())) {
+                formError.textContent = 'Escolha a data e o horário no calendário.';
                 formError.classList.remove('hidden');
                 datetimeInput.focus();
                 return;
