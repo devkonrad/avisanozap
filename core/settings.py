@@ -14,6 +14,13 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 
+# Atrás do Caddy (proxy reverso que termina o TLS), confiar no
+# X-Forwarded-Proto para request.is_secure()/build_absolute_uri()
+# gerarem https:// em produção. Em dev sem proxy, o header não vem
+# e nada muda.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
+
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",")
