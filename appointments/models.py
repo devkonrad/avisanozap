@@ -27,6 +27,11 @@ class ProfessionalProfile(models.Model):
         null=True,
         blank=True,
     )
+    reminder_test_last_attempt_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
