@@ -674,3 +674,70 @@ class ReminderStatusDashboardTests(TestCase):
         self.assertContains(response, "Lembrete 24h: Agendado")
         self.assertContains(response, "Confirmação Imediata: Enviado")
         self.assertContains(response, "Lembrete 12h: Falhou")
+
+
+class LandingReminderExplanationTests(TestCase):
+    def test_landing_explains_reminder_times_and_sender(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertContains(response, "24, 12 e 6 horas")
+        self.assertContains(
+            response,
+            "número do AvisanoZap, não do seu WhatsApp",
+        )
+        self.assertContains(
+            response,
+            "identificam seu negócio e trazem um link",
+        )
+
+    @patch("appointments.api.send_appointment_notifications.delay")
+    def test_public_booking_schedules_all_future_reminders(
+        self,
+        _mock_delay,
+    ):
+        from appointments.models import Service
+
+        user = User.objects.create_user(
+            username="landinglembrete",
+            password="SafeTestPassword123!",
+        )
+        profile = ProfessionalProfile.objects.create(
+            user=user,
+            whatsapp_number="11999999999",
+            slug="landing-lembrete",
+        )
+        service = Service.objects.create(
+            professional=profile,
+            name="Corte de cabelo",
+            duration_minutes=40,
+            price=Decimal("45.50"),
+        )
+        start = timezone.now() + timedelta(days=2)
+
+        response = self.client.post(
+            "/api/appointments",
+            data={
+                "professional_id": str(profile.id),
+                "service_id": str(service.id),
+                "client_name": "Cliente",
+                "client_whatsapp": "11988887777",
+                "start_datetime": start.isoformat(),
+            },
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        appointment = Appointment.objects.get(professional=profile)
+        reminders = appointment.reminders.order_by("scheduled_for")
+        self.assertEqual(
+            list(reminders.values_list("reminder_type", flat=True)),
+            ["24H", "12H", "6H"],
+        )
+        self.assertEqual(
+            list(reminders.values_list("scheduled_for", flat=True)),
+            [
+                appointment.start_datetime - timedelta(hours=24),
+                appointment.start_datetime - timedelta(hours=12),
+                appointment.start_datetime - timedelta(hours=6),
+            ],
+        )
