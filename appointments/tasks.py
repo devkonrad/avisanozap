@@ -158,15 +158,23 @@ def process_pending_reminders():
                 text=message,
             )
 
+            reminder.last_attempt_at = timezone.now()
             if success:
                 reminder.status = "SENT"
-                reminder.sent_at = timezone.now()
+                reminder.sent_at = reminder.last_attempt_at
             else:
                 reminder.status = "FAILED"
 
-            reminder.save(update_fields=["status", "sent_at"])
+            reminder.save(
+                update_fields=["status", "sent_at", "last_attempt_at"]
+            )
 
         except Exception:
+            reminder.status = "FAILED"
+            reminder.last_attempt_at = timezone.now()
+            reminder.save(
+                update_fields=["status", "last_attempt_at"]
+            )
             logger.exception(
                 "Failed to process reminder %s.",
                 reminder.id,

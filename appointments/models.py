@@ -149,6 +149,21 @@ class WhatsAppReminder(models.Model):
         default="PENDING",
     )
     sent_at = models.DateTimeField(null=True, blank=True)
+    last_attempt_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+    )
+
+    @property
+    def display_label(self):
+        """Rótulo claro do status para o painel do profissional."""
+        labels = {
+            "PENDING": "Agendado",
+            "SENT": "Enviado",
+            "FAILED": "Falhou",
+        }
+        return labels.get(self.status, self.get_status_display())
 
 
 class ReminderTestConfiguration(models.Model):

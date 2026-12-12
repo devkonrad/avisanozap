@@ -332,6 +332,7 @@ class ProcessPendingRemindersTests(TestCase):
 
         self.assertEqual(self.reminder.status, "FAILED")
         self.assertIsNone(self.reminder.sent_at)
+        self.assertIsNotNone(self.reminder.last_attempt_at)
         send_message.assert_called_once()
 
     @patch("appointments.tasks.send_whatsapp_message")
@@ -618,3 +619,58 @@ class ReminderPreviewAndTestTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("send_test_reminder"))
         self.assertEqual(response.status_code, 405)
+
+
+class ReminderStatusDashboardTests(TestCase):
+    def test_dashboard_shows_reminder_statuses_per_appointment(self):
+        user = User.objects.create_user(
+            username="statuslembrete",
+            password="SafeTestPassword123!",
+        )
+        profile = ProfessionalProfile.objects.create(
+            user=user,
+            whatsapp_number="11999999999",
+            slug="status-lembrete",
+        )
+        now = timezone.now()
+        FreeTrial.objects.create(
+            professional=profile,
+            status=FreeTrial.STATUS_ACTIVE,
+            started_at=now,
+            expires_at=now + timedelta(days=15),
+        )
+        appointment = Appointment.objects.create(
+            professional=profile,
+            client_name="Cliente Status",
+            client_whatsapp="11988887777",
+            start_datetime=now + timedelta(days=1),
+            end_datetime=now + timedelta(days=1, minutes=40),
+            status=Appointment.STATUS_CONFIRMED,
+        )
+        WhatsAppReminder.objects.create(
+            appointment=appointment,
+            scheduled_for=now + timedelta(hours=1),
+            reminder_type="24H",
+            status="PENDING",
+        )
+        WhatsAppReminder.objects.create(
+            appointment=appointment,
+            scheduled_for=now - timedelta(hours=2),
+            reminder_type="IMMEDIATE",
+            status="SENT",
+            sent_at=now - timedelta(hours=2),
+            last_attempt_at=now - timedelta(hours=2),
+        )
+        WhatsAppReminder.objects.create(
+            appointment=appointment,
+            scheduled_for=now - timedelta(hours=1),
+            reminder_type="12H",
+            status="FAILED",
+            last_attempt_at=now - timedelta(hours=1),
+        )
+        self.client.force_login(user)
+        response = self.client.get(reverse("appointments_dashboard"))
+        self.assertContains(response, "Confirmado")
+        self.assertContains(response, "Lembrete 24h: Agendado")
+        self.assertContains(response, "Confirmação Imediata: Enviado")
+        self.assertContains(response, "Lembrete 12h: Falhou")
