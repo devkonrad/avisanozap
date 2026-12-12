@@ -1,6 +1,5 @@
 from datetime import datetime, time
 from ninja import Schema
-from pydantic import field_validator
 from uuid import UUID
 from decimal import Decimal
 
@@ -29,18 +28,6 @@ class AppointmentCreateSchema(Schema):
     client_whatsapp: str
     start_datetime: datetime
 
-    @field_validator("start_datetime", mode="before")
-    @classmethod
-    def parse_brazilian_datetime(cls, value):
-        """Aceita dd/mm/aaaa hh:mm (página pública) e ISO (formato antigo)."""
-        if isinstance(value, str):
-            text = value.strip()
-            for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%Y %H:%M:%S"):
-                try:
-                    return datetime.strptime(text, fmt)
-                except ValueError:
-                    continue
-        return value
 
 class AppointmentSchema(Schema):
     id: UUID
