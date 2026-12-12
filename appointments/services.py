@@ -5,10 +5,42 @@ from urllib.parse import urlencode
 import requests
 from django.conf import settings
 from django.urls import reverse
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
 PUBLIC_BASE_URL = "https://www.avisanozap.com.br"
+
+
+def build_reminder_message(*, client_name, service_name, professional_name, start_datetime, professional_whatsapp=""):
+    """Build the exact WhatsApp reminder text sent to clients.
+
+    Single source of truth for the scheduled reminder, the dashboard
+    preview and the onboarding test message, so they never diverge.
+    """
+    date_formatted = timezone.localtime(start_datetime).strftime(
+        "%d/%m/%Y às %H:%M"
+    )
+    digits = "".join(ch for ch in (professional_whatsapp or "") if ch.isdigit())
+    if digits:
+        if not digits.startswith("55"):
+            digits = f"55{digits}"
+        contact_message = (
+            f"Entre em contato com o profissional "
+            f"*{professional_name}* pelo WhatsApp:\n"
+            f"https://wa.me/{digits}"
+        )
+    else:
+        contact_message = (
+            "Para reagendar ou desmarcar, entre em contato "
+            f"diretamente com o profissional *{professional_name}*."
+        )
+    return (
+        f"Olá, {client_name}! 👋\n\n"
+        f"Passando para lembrar do seu agendamento de "
+        f"*{service_name}* para *{date_formatted}*.\n\n"
+        f"{contact_message}"
+    )
 
 
 def normalize_brazilian_phone(number: str) -> str:
