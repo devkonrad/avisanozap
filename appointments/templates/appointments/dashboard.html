@@ -190,6 +190,28 @@
                                         <p class="appointment-whatsapp">
                                             WhatsApp: {{ appointment.client_whatsapp }}
                                         </p>
+                                        {% if appointment.reminders.all %}
+                                            <ul class="reminder-status-list">
+                                                {% for reminder in appointment.reminders.all %}
+                                                    <li>
+                                                        <span class="status-badge reminder-{{ reminder.status|lower }}">
+                                                            {{ reminder.get_reminder_type_display }}: {{ reminder.display_label }}
+                                                        </span>
+                                                        <span class="reminder-status-time">
+                                                            {% if reminder.status == "SENT" and reminder.sent_at %}
+                                                                em {{ reminder.sent_at|date:"d/m/Y H:i" }}
+                                                            {% elif reminder.status == "FAILED" and reminder.last_attempt_at %}
+                                                                em {{ reminder.last_attempt_at|date:"d/m/Y H:i" }}
+                                                            {% elif reminder.status == "PENDING" %}
+                                                                para {{ reminder.scheduled_for|date:"d/m/Y H:i" }}
+                                                            {% endif %}
+                                                        </span>
+                                                    </li>
+                                                {% endfor %}
+                                            </ul>
+                                        {% else %}
+                                            <p class="appointment-whatsapp">Lembrete: nenhum agendado</p>
+                                        {% endif %}
                                     </div>
                                 </div>
 
