@@ -1,0 +1,95 @@
+{% if trial_days_remaining is not None %}
+<section class="activation-panel trial-banner" aria-label="Período gratuito">
+    <strong>
+        {% if trial_days_remaining == 1 %}
+            Falta 1 dia do seu período gratuito
+        {% else %}
+            Faltam {{ trial_days_remaining }} dias do seu período gratuito
+        {% endif %}
+    </strong>
+    <p>
+        Sem cartão de crédito. Depois, R$ 19,90 por 30 dias via Pix,
+        sem cobrança automática — você renova quando quiser.
+    </p>
+</section>
+{% endif %}
+
+<section class="activation-panel" aria-label="Seu link de agendamento">
+    <h2>Seu link de agendamento</h2>
+    <p>Compartilhe este link com seus clientes para eles agendarem online:</p>
+    <div class="public-link-row">
+        <input
+            type="text"
+            readonly
+            value="{{ public_schedule_url }}"
+            aria-label="Link público de agendamento"
+            onclick="this.select()"
+        >
+        <button
+            class="button button-primary"
+            type="button"
+            data-copy-link="{{ public_schedule_url }}"
+        >
+            Copiar link
+        </button>
+        <a
+            class="button button-secondary"
+            href="{{ public_schedule_url }}"
+            target="_blank"
+            rel="noopener"
+        >
+            Ver página
+        </a>
+    </div>
+    <p class="copy-feedback" data-copy-feedback hidden>Link copiado!</p>
+</section>
+
+{% if not onboarding_complete %}
+<section class="activation-panel" aria-label="Primeiros passos">
+    <h2>Primeiros passos</h2>
+    <ol class="onboarding-checklist">
+        {% for step in onboarding_steps %}
+            <li class="{% if step.done %}is-done{% endif %}">
+                <span aria-hidden="true">{% if step.done %}✓{% else %}○{% endif %}</span>
+                <span>{{ step.label }}</span>
+                {% if not step.done %}
+                    {% if step.url_name %}
+                        <a class="button button-secondary" href="{% url step.url_name %}">
+                            {{ step.action }}
+                        </a>
+                    {% else %}
+                        <button
+                            class="button button-secondary"
+                            type="button"
+                            data-copy-link="{{ public_schedule_url }}"
+                        >
+                            {{ step.action }}
+                        </button>
+                    {% endif %}
+                {% endif %}
+            </li>
+        {% endfor %}
+    </ol>
+</section>
+{% endif %}
+
+<script>
+    document.querySelectorAll("[data-copy-link]").forEach((button) => {
+        button.addEventListener("click", async () => {
+            const link = button.getAttribute("data-copy-link");
+            try {
+                await navigator.clipboard.writeText(link);
+            } catch (error) {
+                const input = document.querySelector(".public-link-row input");
+                if (input) {
+                    input.select();
+                    document.execCommand("copy");
+                }
+            }
+            const feedback = document.querySelector("[data-copy-feedback]");
+            if (feedback) {
+                feedback.hidden = false;
+            }
+        });
+    });
+</script>
