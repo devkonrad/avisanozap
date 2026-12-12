@@ -163,7 +163,33 @@ class ProfessionalProfileUpdateForm(forms.Form):
         return self.profile
 
 
+class BrazilianDecimalField(forms.DecimalField):
+    """Aceita preço brasileiro (45,50 / 1.234,56) e também com ponto."""
+
+    def to_python(self, value):
+        if isinstance(value, str):
+            value = value.strip().replace("R$", "").strip()
+            if "," in value:
+                value = value.replace(".", "").replace(",", ".")
+        return super().to_python(value)
+
+
 class ServiceForm(forms.ModelForm):
+    price = BrazilianDecimalField(
+        label="Preço (R$)",
+        max_digits=10,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        localize=True,
+        widget=forms.TextInput(
+            attrs={
+                "inputmode": "decimal",
+                "placeholder": "Ex.: 45,50",
+            }
+        ),
+        help_text="Use vírgula para os centavos. Ex.: 45,50",
+    )
+
     class Meta:
         model = Service
         fields = (
@@ -188,12 +214,6 @@ class ServiceForm(forms.ModelForm):
                 attrs={
                     "min": 1,
                     "step": 1,
-                }
-            ),
-            "price": forms.NumberInput(
-                attrs={
-                    "min": "0.00",
-                    "step": "0.01",
                 }
             ),
             "is_active": forms.HiddenInput(),
@@ -259,8 +279,11 @@ class DashboardAppointmentForm(forms.ModelForm):
                 attrs={"placeholder": "(11) 99999-9999"}
             ),
             "start_datetime": forms.DateTimeInput(
-                attrs={"type": "datetime-local"},
-                format="%Y-%m-%dT%H:%M",
+                attrs={
+                    "placeholder": "dd/mm/aaaa hh:mm",
+                    "inputmode": "numeric",
+                },
+                format="%d/%m/%Y %H:%M",
             ),
         }
 
@@ -270,6 +293,14 @@ class DashboardAppointmentForm(forms.ModelForm):
         self.fields["service"].queryset = (
             Service.objects.filter(professional=professional)
             .order_by("name")
+        )
+        self.fields["start_datetime"].input_formats = [
+            "%d/%m/%Y %H:%M",
+            "%d/%m/%Y %H:%M:%S",
+            "%Y-%m-%dT%H:%M",
+        ]
+        self.fields["start_datetime"].help_text = (
+            "Formato: dd/mm/aaaa hh:mm (24h). Ex.: 22/12/2026 14:30"
         )
 
     def clean_client_name(self):
