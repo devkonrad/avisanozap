@@ -165,15 +165,16 @@ def appointments_dashboard_view(request):
         )
 
     def _parse_filter_date(value):
-        for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
-            try:
-                return datetime.strptime(value, fmt).date()
-            except (TypeError, ValueError):
-                continue
-        return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except (TypeError, ValueError):
+            return None
 
     parsed_from = _parse_filter_date(date_from)
     parsed_to = _parse_filter_date(date_to)
+    # O seletor nativo (type=date) só aceita valor ISO no value.
+    date_from = parsed_from.isoformat() if parsed_from else ""
+    date_to = parsed_to.isoformat() if parsed_to else ""
     if parsed_from:
         appointments = appointments.filter(
             start_datetime__date__gte=parsed_from,
