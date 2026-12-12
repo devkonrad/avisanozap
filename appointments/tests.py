@@ -3,7 +3,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -405,3 +405,98 @@ class ActivationTrialTests(TestCase):
             {"date_from": "01/12/2026", "date_to": "31/12/2026"},
         )
         self.assertEqual(response.status_code, 200)
+
+
+class ResidueFixesTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="residuos",
+            email="residuos@example.com",
+            password="SafeTestPassword123!",
+            first_name="Barbearia Resíduos",
+        )
+        self.profile = ProfessionalProfile.objects.create(
+            user=self.user,
+            whatsapp_number="11999999999",
+            slug="barbearia-residuos",
+        )
+        now = timezone.now()
+        FreeTrial.objects.create(
+            professional=self.profile,
+            status=FreeTrial.STATUS_ACTIVE,
+            started_at=now,
+            expires_at=now + timedelta(days=15),
+        )
+        from appointments.models import Service
+
+        self.service = Service.objects.create(
+            professional=self.profile,
+            name="Corte de cabelo",
+            duration_minutes=40,
+            price=Decimal("45.50"),
+        )
+
+    def test_service_label_uses_brazilian_price(self):
+        self.assertEqual(
+            str(self.service),
+            "Corte de cabelo - R$ 45,50",
+        )
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("appointment_create"))
+        self.assertContains(response, "R$ 45,50")
+        self.assertNotContains(response, "R$ 45.50")
+
+    def test_public_page_uses_brazilian_datetime_field(self):
+        response = self.client.get(
+            reverse(
+                "public_schedule",
+                kwargs={"slug": self.profile.slug},
+            )
+        )
+        self.assertContains(response, 'placeholder="dd/mm/aaaa hh:mm"')
+        self.assertContains(
+            response,
+            "Use o formato dd/mm/aaaa hh:mm (24 horas)",
+        )
+        self.assertNotContains(response, 'type="datetime-local"')
+
+    def test_api_accepts_brazilian_and_iso_datetime(self):
+        from appointments.schemas import AppointmentCreateSchema
+
+        base = {
+            "professional_id": str(self.profile.id),
+            "service_id": str(self.service.id),
+            "client_name": "Cliente",
+            "client_whatsapp": "11999999999",
+        }
+        br = AppointmentCreateSchema(
+            **base, start_datetime="25/12/2026 14:30"
+        )
+        self.assertEqual(
+            br.start_datetime.strftime("%Y-%m-%d %H:%M"),
+            "2026-12-25 14:30",
+        )
+        iso = AppointmentCreateSchema(
+            **base, start_datetime="2026-12-25T14:30"
+        )
+        self.assertEqual(
+            iso.start_datetime.strftime("%Y-%m-%d %H:%M"),
+            "2026-12-25 14:30",
+        )
+
+    @override_settings(DEBUG=False)
+    def test_public_link_is_https_behind_proxy(self):
+        self.client.force_login(self.user)
+        response = self.client.get(
+            reverse("appointments_dashboard"),
+            HTTP_X_FORWARDED_PROTO="https",
+            HTTP_X_FORWARDED_HOST="www.avisanozap.com.br",
+        )
+        self.assertContains(
+            response,
+            "https://www.avisanozap.com.br/barbearia-residuos/",
+        )
+        self.assertNotContains(
+            response,
+            "http://www.avisanozap.com.br/barbearia-residuos/",
+        )
