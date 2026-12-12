@@ -102,6 +102,21 @@ CELERY_RESULT_BACKEND = os.environ.get(
 CELERY_TIMEZONE = "America/Sao_Paulo"
 CELERY_USE_TZ = True
 
+DATE_FORMAT = "d/m/Y"
+DATETIME_FORMAT = "d/m/Y H:i"
+SHORT_DATE_FORMAT = "d/m/Y"
+SHORT_DATETIME_FORMAT = "d/m/Y H:i"
+TIME_FORMAT = "H:i"
+DATE_INPUT_FORMATS = ["%d/%m/%Y", "%Y-%m-%d"]
+DATETIME_INPUT_FORMATS = [
+    "%d/%m/%Y %H:%M",
+    "%d/%m/%Y %H:%M:%S",
+    "%Y-%m-%dT%H:%M",
+]
+DECIMAL_SEPARATOR = ","
+THOUSAND_SEPARATOR = "."
+USE_THOUSAND_SEPARATOR = True
+
 # Celery Beat schedule
 CELERY_BEAT_SCHEDULE = {
     "process-whatsapp-reminders-every-minute": {
@@ -170,6 +185,21 @@ USE_L10N = True
 
 TIME_ZONE = "America/Sao_Paulo"
 USE_TZ = True
+
+DATE_FORMAT = "d/m/Y"
+DATETIME_FORMAT = "d/m/Y H:i"
+SHORT_DATE_FORMAT = "d/m/Y"
+SHORT_DATETIME_FORMAT = "d/m/Y H:i"
+TIME_FORMAT = "H:i"
+DATE_INPUT_FORMATS = ["%d/%m/%Y", "%Y-%m-%d"]
+DATETIME_INPUT_FORMATS = [
+    "%d/%m/%Y %H:%M",
+    "%d/%m/%Y %H:%M:%S",
+    "%Y-%m-%dT%H:%M",
+]
+DECIMAL_SEPARATOR = ","
+THOUSAND_SEPARATOR = "."
+USE_THOUSAND_SEPARATOR = True
 
 # Email settings
 EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
