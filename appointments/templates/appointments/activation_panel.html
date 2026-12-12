@@ -1,3 +1,24 @@
+{% if messages %}
+<section class="activation-panel" aria-label="Avisos">
+    {% for message in messages %}
+        <p class="copy-feedback" role="status">{{ message }}</p>
+    {% endfor %}
+</section>
+{% endif %}
+
+<section class="activation-panel" aria-label="Prévia do lembrete">
+    <h2>Como seu cliente recebe o lembrete</h2>
+    <p>É esta mensagem que enviamos no WhatsApp do cliente antes do horário:</p>
+    <pre class="reminder-preview">{{ reminder_preview }}</pre>
+    <form method="post" action="{% url 'send_test_reminder' %}">
+        {% csrf_token %}
+        <button class="button button-primary" type="submit">
+            Testar lembrete no meu WhatsApp
+        </button>
+    </form>
+    <p>Enviamos um teste real para o WhatsApp cadastrado em Meus dados. Para evitar spam, um teste a cada 5 minutos.</p>
+</section>
+
 {% if trial_days_remaining is not None %}
 <section class="activation-panel trial-banner" aria-label="Período gratuito">
     <strong>
