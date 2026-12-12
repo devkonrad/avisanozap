@@ -11,7 +11,11 @@ from .models import (
     ReminderTestConfiguration,
     WhatsAppReminder,
 )
-from .services import build_reminder_message, send_whatsapp_message
+from .services import (
+    build_reminder_message,
+    send_whatsapp_message,
+    send_whatsapp_message_with_result,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -153,12 +157,13 @@ def process_pending_reminders():
                 professional_whatsapp=professional.whatsapp_number,
             )
 
-            success = send_whatsapp_message(
+            success, failure_reason = send_whatsapp_message_with_result(
                 number=appointment.client_whatsapp,
                 text=message,
             )
 
             reminder.last_attempt_at = timezone.now()
+            reminder.failure_reason = failure_reason[:500]
             if success:
                 reminder.status = "SENT"
                 reminder.sent_at = reminder.last_attempt_at
@@ -166,14 +171,20 @@ def process_pending_reminders():
                 reminder.status = "FAILED"
 
             reminder.save(
-                update_fields=["status", "sent_at", "last_attempt_at"]
+                update_fields=[
+                    "status",
+                    "sent_at",
+                    "last_attempt_at",
+                    "failure_reason",
+                ]
             )
 
         except Exception:
             reminder.status = "FAILED"
             reminder.last_attempt_at = timezone.now()
+            reminder.failure_reason = "unexpected_error"
             reminder.save(
-                update_fields=["status", "last_attempt_at"]
+                update_fields=["status", "last_attempt_at", "failure_reason"]
             )
             logger.exception(
                 "Failed to process reminder %s.",
