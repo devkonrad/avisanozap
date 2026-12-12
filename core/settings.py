@@ -8,6 +8,14 @@ SECRET_KEY = os.environ["SECRET_KEY"]
 
 DEBUG = os.getenv("DEBUG", "0").lower() in ("1", "true", "yes")
 
+# Página de manutenção: ligue com MAINTENANCE_MODE=1 no .env e
+# reinicie o serviço web. Desligue com MAINTENANCE_MODE=0 (ou
+# removendo a variável) e reinicie novamente.
+MAINTENANCE_MODE = os.getenv(
+    "MAINTENANCE_MODE",
+    "0",
+).lower() in ("1", "true", "yes")
+
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
@@ -47,6 +55,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'core.middleware.MaintenanceModeMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
