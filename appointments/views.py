@@ -1,7 +1,8 @@
 import json
 import logging
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
+import math
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -10,6 +11,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
@@ -31,6 +33,61 @@ from .tasks import send_appointment_notifications
 from billing.decorators import professional_access_required
 
 logger = logging.getLogger(__name__)
+
+def _dashboard_activation_context(request, profile):
+    """Dados de ativação: link público, trial e checklist (estado real)."""
+    from billing.models import FreeTrial
+
+    public_url = request.build_absolute_uri(
+        reverse("public_schedule", kwargs={"slug": profile.slug})
+    )
+    has_service = profile.services.exists()
+    has_appointment = Appointment.objects.filter(
+        professional=profile
+    ).exists()
+
+    trial_days_remaining = None
+    trial = (
+        FreeTrial.objects.filter(
+            professional=profile,
+            status=FreeTrial.STATUS_ACTIVE,
+            expires_at__gt=timezone.now(),
+        )
+        .order_by("-expires_at")
+        .first()
+    )
+    if trial:
+        remaining = trial.expires_at - timezone.now()
+        trial_days_remaining = max(
+            0, math.ceil(remaining.total_seconds() / 86400)
+        )
+
+    return {
+        "public_schedule_url": public_url,
+        "trial_days_remaining": trial_days_remaining,
+        "onboarding_steps": [
+            {
+                "label": "Crie seu primeiro serviço",
+                "done": has_service,
+                "url_name": "service_create",
+                "action": "Criar serviço",
+            },
+            {
+                "label": "Copie e compartilhe seu link de agendamento",
+                "done": has_service,
+                "url_name": None,
+                "action": "Copiar link",
+            },
+            {
+                "label": "Crie um agendamento de teste",
+                "done": has_appointment,
+                "url_name": "appointment_create",
+                "action": "Novo agendamento",
+            },
+        ],
+        "onboarding_complete": has_service and has_appointment,
+    }
+
 
 def public_schedule_view(request, slug):
     """Display the public scheduling page for a professional."""
@@ -103,14 +160,23 @@ def appointments_dashboard_view(request):
             client_name__icontains=client_name,
         )
 
-    if date_from:
-        appointments = appointments.filter(
-            start_datetime__date__gte=date_from,
-        )
+    def _parse_filter_date(value):
+        for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
+            try:
+                return datetime.strptime(value, fmt).date()
+            except (TypeError, ValueError):
+                continue
+        return None
 
-    if date_to:
+    parsed_from = _parse_filter_date(date_from)
+    parsed_to = _parse_filter_date(date_to)
+    if parsed_from:
         appointments = appointments.filter(
-            start_datetime__date__lte=date_to,
+            start_datetime__date__gte=parsed_from,
+        )
+    if parsed_to:
+        appointments = appointments.filter(
+            start_datetime__date__lte=parsed_to,
         )
 
     paginator = Paginator(appointments, 20)
@@ -126,6 +192,7 @@ def appointments_dashboard_view(request):
         "whatsapp_connected": (
             profile.whatsapp_session_status == "CONNECTED"
         ),
+        **_dashboard_activation_context(request, profile),
     }
 
     return render(
@@ -325,7 +392,11 @@ def professional_profile_view(request):
     return render(
         request,
         "appointments/profile.html",
-        {"form": form},
+        {
+            "form": form,
+            "profile": profile,
+            **_dashboard_activation_context(request, profile),
+        },
     )
 
 
