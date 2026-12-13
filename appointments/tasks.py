@@ -11,7 +11,11 @@ from .models import (
     ReminderTestConfiguration,
     WhatsAppReminder,
 )
-from .services import build_reminder_message, send_whatsapp_message
+from .services import (
+    build_reminder_message,
+    send_whatsapp_message,
+    send_whatsapp_message_detailed,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +75,7 @@ def send_appointment_notifications(appointment_id):
         send_whatsapp_message(
             number=appointment.client_whatsapp,
             text=client_message,
+            professional=professional,
         )
 
         professional_message = (
@@ -83,6 +88,7 @@ def send_appointment_notifications(appointment_id):
     else:
         send_whatsapp_message(
             number=appointment.client_whatsapp,
+            professional=professional,
             text=(
                 f"Olá, {appointment.client_name}! 👋\n\n"
                 f"Seu agendamento de *{service_name}* com "
@@ -103,6 +109,7 @@ def send_appointment_notifications(appointment_id):
         success = send_whatsapp_message(
             number=professional.whatsapp_number,
             text=professional_message,
+            professional=professional,
         )
         if not success:
             logger.error(
@@ -153,12 +160,14 @@ def process_pending_reminders():
                 professional_whatsapp=professional.whatsapp_number,
             )
 
-            success = send_whatsapp_message(
+            success, failure_reason = send_whatsapp_message_detailed(
                 number=appointment.client_whatsapp,
                 text=message,
+                professional=professional,
             )
 
             reminder.last_attempt_at = timezone.now()
+            reminder.failure_reason = "" if success else failure_reason
             if success:
                 reminder.status = "SENT"
                 reminder.sent_at = reminder.last_attempt_at
@@ -166,14 +175,20 @@ def process_pending_reminders():
                 reminder.status = "FAILED"
 
             reminder.save(
-                update_fields=["status", "sent_at", "last_attempt_at"]
+                update_fields=[
+                    "status", "sent_at", "last_attempt_at",
+                    "failure_reason",
+                ]
             )
 
         except Exception:
             reminder.status = "FAILED"
+            reminder.failure_reason = "unexpected_error"
             reminder.last_attempt_at = timezone.now()
             reminder.save(
-                update_fields=["status", "last_attempt_at"]
+                update_fields=[
+                    "status", "last_attempt_at", "failure_reason",
+                ]
             )
             logger.exception(
                 "Failed to process reminder %s.",
