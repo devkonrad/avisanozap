@@ -160,6 +160,11 @@ EVOLUTION_API_URL = os.environ.get(
 )
 EVOLUTION_API_KEY = os.environ["EVOLUTION_API_KEY"]
 EVOLUTION_WEBHOOK_TOKEN = os.environ["EVOLUTION_WEBHOOK_TOKEN"]
+# Transição: só usar número central para mensagens do negócio se
+# explicitamente ligado. Padrão: lembrete exige WhatsApp do cliente.
+WHATSAPP_ALLOW_CENTRAL_FALLBACK = os.environ.get(
+    "WHATSAPP_ALLOW_CENTRAL_FALLBACK", ""
+).strip().lower() in {"1", "true", "yes"}
 EVOLUTION_INSTANCE_NAME = os.environ.get(
     "EVOLUTION_INSTANCE_NAME",
     "avisanozap",
