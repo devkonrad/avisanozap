@@ -27,6 +27,7 @@ from .models import (
     Appointment,
     ProfessionalProfile,
     Service,
+    WhatsAppConnection,
     WhatsAppReminder,
 )
 from .services import (
@@ -51,6 +52,12 @@ def _dashboard_activation_context(request, profile):
     if not settings.DEBUG and public_url.startswith("http://"):
         public_url = "https://" + public_url[len("http://"):]
     has_service = profile.services.exists()
+    whatsapp_connection = WhatsAppConnection.objects.filter(
+        professional=profile
+    ).first()
+    whatsapp_connected = bool(
+        whatsapp_connection and whatsapp_connection.is_connected
+    )
     has_appointment = Appointment.objects.filter(
         professional=profile
     ).exists()
@@ -104,13 +111,25 @@ def _dashboard_activation_context(request, profile):
                 "action": "Copiar link",
             },
             {
+                "label": "Conecte o WhatsApp da sua empresa",
+                "done": whatsapp_connected,
+                "url_name": "whatsapp_connection",
+                "action": "Conectar WhatsApp",
+            },
+            {
                 "label": "Crie um agendamento de teste",
                 "done": has_appointment,
                 "url_name": "appointment_create",
                 "action": "Novo agendamento",
             },
         ],
-        "onboarding_complete": has_service and has_appointment,
+        "onboarding_complete": (
+            has_service and has_appointment and whatsapp_connected
+        ),
+        "whatsapp_connected": whatsapp_connected,
+        "whatsapp_connection_status": (
+            whatsapp_connection.status if whatsapp_connection else "DISCONNECTED"
+        ),
     }
 
 REMINDER_TEST_COOLDOWN = timedelta(minutes=5)
@@ -176,7 +195,9 @@ def send_test_reminder_view(request):
         f"{preview}"
     )
     try:
-        sent = send_whatsapp_message(number=whatsapp_number, text=text)
+        sent = send_whatsapp_message(
+            number=whatsapp_number, text=text, professional=profile
+        )
     except Exception:
         logger.exception(
             "Unexpected error sending reminder test for profile %s.",
@@ -192,9 +213,8 @@ def send_test_reminder_view(request):
     else:
         messages.error(
             request,
-            "Não conseguimos enviar o teste agora. Confira se o "
-            "WhatsApp em Meus dados está correto e tente de novo "
-            "em alguns minutos.",
+            "Não conseguimos enviar o teste agora. Conecte o "
+            "WhatsApp da sua empresa no painel e tente de novo.",
         )
     return redirect("appointments_dashboard")
 
@@ -308,9 +328,6 @@ def appointments_dashboard_view(request):
         "date_from": date_from,
         "date_to": date_to,
         "profile": profile,
-        "whatsapp_connected": (
-            profile.whatsapp_session_status == "CONNECTED"
-        ),
         **_dashboard_activation_context(request, profile),
     }
 
@@ -466,6 +483,7 @@ def cancel_appointment_view(request, appointment_id):
         sent = send_whatsapp_message(
             number=client_whatsapp,
             text=message,
+            professional=profile,
         )
     except Exception:
         logger.exception(
@@ -560,11 +578,9 @@ def evolution_webhook_view(request):
     if not isinstance(key, dict) or not isinstance(message, dict):
         return JsonResponse({"received": True})
 
-    """
-    # Ignore messages sent by our own WhatsApp account.
+    # Ignore messages sent by the connected business itself.
     if key.get("fromMe") is True:
         return JsonResponse({"received": True})
-    """
 
     phone = None
 
@@ -608,6 +624,20 @@ def evolution_webhook_view(request):
         else phone
     )
 
+    # Route by tenant instance: a reply on one business's WhatsApp
+    # must never touch another business's appointments.
+    instance_name = payload.get("instance")
+    tenant_professional = None
+    if isinstance(instance_name, str) and instance_name:
+        connection = WhatsAppConnection.objects.filter(
+            instance_name=instance_name
+        ).select_related("professional").first()
+        if connection is not None:
+            tenant_professional = connection.professional
+        elif instance_name != settings.EVOLUTION_INSTANCE_NAME:
+            logger.warning("Webhook from unknown instance ignored.")
+            return JsonResponse({"received": True})
+
     # Appointment replies take priority over prospect replies.
     if answer in {"SIM", "NÃO", "NAO"}:
         with transaction.atomic():
@@ -623,6 +653,11 @@ def evolution_webhook_view(request):
                 .select_related("service", "professional")
                 .order_by("-created_at", "-id")
             )
+            if tenant_professional is not None:
+                appointments = [
+                    item for item in appointments
+                    if item.professional_id == tenant_professional.id
+                ]
 
             if appointments:
                 if answer != "SIM" and len(appointments) > 1:
@@ -714,6 +749,7 @@ def evolution_webhook_view(request):
                         sent = send_whatsapp_message(
                             number=number,
                             text=notification,
+                            professional=professional,
                         )
                     except Exception:
                         logger.exception(
@@ -736,6 +772,9 @@ def evolution_webhook_view(request):
                 appointment.status,
             )
             return JsonResponse({"received": True})
+
+    if tenant_professional is not None:
+        return JsonResponse({"received": True})
 
     # No pending appointment consumed this reply. Check prospects.
     try:
@@ -848,3 +887,122 @@ def appointment_create_view(request):
             "form": form,
         },
     )
+
+
+def _sync_whatsapp_connection(connection):
+    """Refresh status from provider; returns connection."""
+    from .whatsapp import WhatsAppProviderError, get_provider
+
+    try:
+        state = get_provider(connection).connection_state(
+            connection.instance_name
+        )
+    except WhatsAppProviderError as exc:
+        connection.status = WhatsAppConnection.STATUS_ERROR
+        connection.last_error = str(exc)
+    else:
+        if state == "open":
+            if not connection.is_connected:
+                connection.connected_at = timezone.now()
+            connection.status = WhatsAppConnection.STATUS_CONNECTED
+            connection.last_error = ""
+            connection.phone_number = (
+                connection.phone_number
+                or connection.professional.whatsapp_number
+            )
+            # Keep legacy field in sync for older screens/schemas.
+            ProfessionalProfile.objects.filter(
+                pk=connection.professional_id
+            ).update(whatsapp_session_status="CONNECTED")
+        elif state == "connecting":
+            connection.status = WhatsAppConnection.STATUS_CONNECTING
+        else:
+            connection.status = WhatsAppConnection.STATUS_DISCONNECTED
+            ProfessionalProfile.objects.filter(
+                pk=connection.professional_id
+            ).update(whatsapp_session_status="DISCONNECTED")
+    connection.last_checked_at = timezone.now()
+    connection.save()
+    return connection
+
+
+@login_required
+@professional_access_required
+def whatsapp_connection_view(request):
+    profile = get_object_or_404(ProfessionalProfile, user=request.user)
+    connection = WhatsAppConnection.for_professional(profile)
+    return render(
+        request,
+        "appointments/whatsapp_connection.html",
+        {"profile": profile, "connection": connection},
+    )
+
+
+@login_required
+@professional_access_required
+@require_POST
+def whatsapp_connect_view(request):
+    """Start QR pairing for the logged-in business only.
+
+    QR is returned once to the owner and never persisted/logged.
+    """
+    from .whatsapp import WhatsAppProviderError, get_provider
+
+    profile = get_object_or_404(ProfessionalProfile, user=request.user)
+    connection = WhatsAppConnection.for_professional(profile)
+    try:
+        qr = get_provider(connection).connect(connection.instance_name)
+    except WhatsAppProviderError as exc:
+        connection.status = WhatsAppConnection.STATUS_ERROR
+        connection.last_error = str(exc)
+        connection.last_checked_at = timezone.now()
+        connection.save()
+        return JsonResponse(
+            {"status": connection.status, "error": str(exc)}, status=502
+        )
+    connection.status = WhatsAppConnection.STATUS_CONNECTING
+    connection.last_error = ""
+    connection.last_checked_at = timezone.now()
+    connection.save()
+    return JsonResponse({
+        "status": connection.status,
+        "qr_base64": qr.get("base64", ""),
+        "pairing_code": qr.get("pairingCode", ""),
+    })
+
+
+@login_required
+@professional_access_required
+def whatsapp_status_view(request):
+    profile = get_object_or_404(ProfessionalProfile, user=request.user)
+    connection = _sync_whatsapp_connection(
+        WhatsAppConnection.for_professional(profile)
+    )
+    return JsonResponse({
+        "status": connection.status,
+        "connected": connection.is_connected,
+        "phone_number": connection.phone_number,
+        "error": connection.last_error,
+    })
+
+
+@login_required
+@professional_access_required
+@require_POST
+def whatsapp_disconnect_view(request):
+    from .whatsapp import WhatsAppProviderError, get_provider
+
+    profile = get_object_or_404(ProfessionalProfile, user=request.user)
+    connection = WhatsAppConnection.for_professional(profile)
+    try:
+        get_provider(connection).logout(connection.instance_name)
+    except WhatsAppProviderError as exc:
+        logger.warning("WhatsApp logout failed for %s: %s", profile.id, exc)
+    connection.status = WhatsAppConnection.STATUS_DISCONNECTED
+    connection.connected_at = None
+    connection.last_checked_at = timezone.now()
+    connection.save()
+    ProfessionalProfile.objects.filter(pk=profile.pk).update(
+        whatsapp_session_status="DISCONNECTED"
+    )
+    return JsonResponse({"status": connection.status, "connected": False})
