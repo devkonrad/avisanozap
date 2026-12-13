@@ -154,6 +154,9 @@ class WhatsAppReminder(models.Model):
         blank=True,
         editable=False,
     )
+    failure_reason = models.CharField(
+        max_length=80, blank=True, default="", editable=False,
+    )
 
     @property
     def display_label(self):
@@ -220,3 +223,71 @@ class ReminderTestConfiguration(models.Model):
     def __str__(self):
         state = "ativo" if self.enabled else "inativo"
         return f"Teste periódico de WhatsApp ({state})"
+
+
+class WhatsAppConnection(models.Model):
+    """Per-business WhatsApp connection (tenant), issue #52.
+
+    Short term provider is an Evolution QR session owned by the
+    business; long term it becomes Cloud API Embedded Signup (#53),
+    hence the cloud identifiers kept here from day one.
+    """
+
+    PROVIDER_EVOLUTION_QR = "evolution_qr"
+    PROVIDER_CLOUD_EMBEDDED = "cloud_embedded"
+    PROVIDER_CHOICES = [
+        (PROVIDER_EVOLUTION_QR, "WhatsApp da empresa via QR"),
+        (PROVIDER_CLOUD_EMBEDDED, "WhatsApp oficial (Cloud API)"),
+    ]
+    STATUS_DISCONNECTED = "DISCONNECTED"
+    STATUS_CONNECTING = "CONNECTING"
+    STATUS_CONNECTED = "CONNECTED"
+    STATUS_ERROR = "ERROR"
+    STATUS_CHOICES = [
+        (STATUS_DISCONNECTED, "Desconectado"),
+        (STATUS_CONNECTING, "Aguardando leitura do QR"),
+        (STATUS_CONNECTED, "Conectado"),
+        (STATUS_ERROR, "Erro"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    professional = models.OneToOneField(
+        ProfessionalProfile, on_delete=models.CASCADE,
+        related_name="whatsapp_connection",
+    )
+    provider = models.CharField(
+        max_length=30, choices=PROVIDER_CHOICES,
+        default=PROVIDER_EVOLUTION_QR,
+    )
+    status = models.CharField(
+        max_length=20, choices=STATUS_CHOICES,
+        default=STATUS_DISCONNECTED,
+    )
+    instance_name = models.CharField(max_length=80, unique=True)
+    phone_number = models.CharField(max_length=20, blank=True, default="")
+    cloud_waba_id = models.CharField(max_length=64, blank=True, default="")
+    cloud_phone_number_id = models.CharField(
+        max_length=64, blank=True, default="",
+    )
+    last_error = models.CharField(max_length=80, blank=True, default="")
+    connected_at = models.DateTimeField(null=True, blank=True)
+    last_checked_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def is_connected(self):
+        return self.status == self.STATUS_CONNECTED
+
+    @classmethod
+    def for_professional(cls, professional):
+        connection, _ = cls.objects.get_or_create(
+            professional=professional,
+            defaults={
+                "instance_name": f"avisanozap-{professional.id.hex[:24]}",
+            },
+        )
+        return connection
+
+    def __str__(self):
+        return f"{self.professional.slug}: {self.status}"
