@@ -7,6 +7,7 @@ from .models import (
     ProfessionalProfile,
     ReminderTestConfiguration,
     Service,
+    WhatsAppConnection,
     WhatsAppReminder,
 )
 
@@ -84,3 +85,11 @@ class ReminderTestConfigurationAdmin(admin.ModelAdmin):
 
 admin.site.register(Availability)
 admin.site.register(WhatsAppReminder)
+
+
+@admin.register(WhatsAppConnection)
+class WhatsAppConnectionAdmin(admin.ModelAdmin):
+    list_display = ("professional", "provider", "status", "phone_number", "last_checked_at")
+    list_filter = ("provider", "status")
+    search_fields = ("instance_name", "phone_number")
+    readonly_fields = ("instance_name", "created_at", "updated_at")
