@@ -1,0 +1,56 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WhatsApp da empresa | AvisanoZap</title>
+<link rel="stylesheet" href="{% static 'appointments/css/dashboard.css' %}">
+</head>
+<body><div class="dashboard">
+{% include "appointments/includes/dashboard_header.html" %}
+<main>
+<section class="page-heading"><div>
+<p class="eyebrow">NOTIFICAÇÕES</p><h1>WhatsApp da sua empresa</h1>
+<p class="page-description">Conecte o celular da empresa para os lembretes e confirmações saírem do seu número, não de um número do AvisanoZap. Sem conectar, as notificações não são enviadas.</p>
+</div></section>
+<section class="filter-panel">
+<h2>Status: <span id="wa-status">{{ connection.get_status_display }}</span></h2>
+<p id="wa-phone">{% if connection.phone_number %}Número conectado: {{ connection.phone_number }}{% endif %}</p>
+<div id="wa-qr" hidden><p>No celular da empresa: WhatsApp → Aparelhos conectados → Conectar um aparelho → leia o QR:</p>
+<img id="wa-qr-img" alt="QR code para conectar o WhatsApp da empresa" style="max-width:280px;width:100%">
+<p id="wa-pairing"></p></div>
+<p>
+<button class="button button-primary" id="wa-connect" type="button">Conectar meu WhatsApp</button>
+<button class="button button-secondary" id="wa-refresh" type="button">Atualizar status</button>
+<button class="button button-secondary" id="wa-disconnect" type="button">Desconectar</button>
+</p>
+<p><small>Você pode desconectar aqui ou pelo celular a qualquer momento. Mantenha o celular com internet. Esta conexão por QR é a etapa atual; a conexão oficial da Meta está no nosso roteiro.</small></p>
+</section>
+</main></div>
+<script>
+const csrf = "{{ csrf_token }}";
+const labels = {CONNECTED:"Conectado", CONNECTING:"Aguardando leitura do QR", DISCONNECTED:"Desconectado", ERROR:"Erro"};
+async function post(url){ const r = await fetch(url,{method:"POST",headers:{"X-CSRFToken":csrf}}); return r.json(); }
+async function refresh(){
+  const r = await fetch("{% url 'whatsapp_status' %}"); const d = await r.json();
+  document.getElementById("wa-status").textContent = labels[d.status] || d.status;
+  if(d.connected){ document.getElementById("wa-qr").hidden = true; }
+  return d;
+}
+document.getElementById("wa-connect").addEventListener("click", async () => {
+  const d = await post("{% url 'whatsapp_connect' %}");
+  if(d.qr_base64){
+    const img = document.getElementById("wa-qr-img");
+    img.src = d.qr_base64.startsWith("data:") ? d.qr_base64 : "data:image/png;base64," + d.qr_base64;
+    document.getElementById("wa-qr").hidden = false;
+  }
+  if(d.pairing_code){ document.getElementById("wa-pairing").textContent = "Código de pareamento: " + d.pairing_code; }
+  document.getElementById("wa-status").textContent = labels[d.status] || d.status;
+});
+document.getElementById("wa-refresh").addEventListener("click", refresh);
+document.getElementById("wa-disconnect").addEventListener("click", async () => {
+  await post("{% url 'whatsapp_disconnect' %}"); refresh();
+});
+setInterval(() => { if(!document.getElementById("wa-qr").hidden) refresh(); }, 5000);
+</script>
+</body></html>
