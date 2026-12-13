@@ -307,7 +307,7 @@ class ProcessPendingRemindersTests(TestCase):
             status="PENDING",
         )
 
-    @patch("appointments.tasks.send_whatsapp_message", return_value=True)
+    @patch("appointments.tasks.send_whatsapp_message_detailed", return_value=(True, ""))
     def test_sends_due_reminder_and_marks_it_sent(self, send_message):
         process_pending_reminders()
 
@@ -318,13 +318,14 @@ class ProcessPendingRemindersTests(TestCase):
         send_message.assert_called_once_with(
             number=self.appointment.client_whatsapp,
             text=send_message.call_args.kwargs["text"],
+            professional=self.professional,
         )
         self.assertIn(
             "Test Client",
             send_message.call_args.kwargs["text"],
         )
 
-    @patch("appointments.tasks.send_whatsapp_message", return_value=False)
+    @patch("appointments.tasks.send_whatsapp_message_detailed", return_value=(False, "whatsapp_not_connected"))
     def test_marks_reminder_failed_when_send_fails(self, send_message):
         process_pending_reminders()
 
@@ -333,9 +334,12 @@ class ProcessPendingRemindersTests(TestCase):
         self.assertEqual(self.reminder.status, "FAILED")
         self.assertIsNone(self.reminder.sent_at)
         self.assertIsNotNone(self.reminder.last_attempt_at)
+        self.assertEqual(
+            self.reminder.failure_reason, "whatsapp_not_connected"
+        )
         send_message.assert_called_once()
 
-    @patch("appointments.tasks.send_whatsapp_message")
+    @patch("appointments.tasks.send_whatsapp_message_detailed")
     def test_does_not_send_reminder_before_scheduled_time(self, send_message):
         self.reminder.scheduled_for = timezone.now() + timedelta(minutes=10)
         self.reminder.save(update_fields=["scheduled_for"])

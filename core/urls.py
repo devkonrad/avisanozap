@@ -16,6 +16,10 @@ from appointments.views import (
     service_create_view,
     service_edit_view,
     services_dashboard_view,
+    whatsapp_connect_view,
+    whatsapp_connection_view,
+    whatsapp_disconnect_view,
+    whatsapp_status_view,
 )
 from core.sitemaps import (
     ProfessionalProfileSitemap,
@@ -69,6 +73,26 @@ urlpatterns = [
         "dashboard/reminder-test/",
         send_test_reminder_view,
         name="send_test_reminder",
+    ),
+    path(
+        "dashboard/whatsapp/",
+        whatsapp_connection_view,
+        name="whatsapp_connection",
+    ),
+    path(
+        "dashboard/whatsapp/connect/",
+        whatsapp_connect_view,
+        name="whatsapp_connect",
+    ),
+    path(
+        "dashboard/whatsapp/status/",
+        whatsapp_status_view,
+        name="whatsapp_status",
+    ),
+    path(
+        "dashboard/whatsapp/disconnect/",
+        whatsapp_disconnect_view,
+        name="whatsapp_disconnect",
     ),
     path(
         "dashboard/profile/",

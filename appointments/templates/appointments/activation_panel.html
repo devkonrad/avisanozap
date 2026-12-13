@@ -16,7 +16,12 @@
             Testar lembrete no meu WhatsApp
         </button>
     </form>
-    <p>Enviamos um teste real para o WhatsApp cadastrado em Meus dados. Para evitar spam, um teste a cada 5 minutos.</p>
+    {% if whatsapp_connected %}
+    <p>WhatsApp da sua empresa conectado: os lembretes saem do seu número. Teste real a cada 5 minutos.</p>
+    {% else %}
+    <p>Para enviar lembretes, conecte o WhatsApp da sua empresa. Sem conectar, nenhuma notificação é enviada.</p>
+    <p><a class="button button-secondary" href="{% url 'whatsapp_connection' %}">Conectar WhatsApp da empresa</a></p>
+    {% endif %}
 </section>
 
 {% if trial_days_remaining is not None %}
