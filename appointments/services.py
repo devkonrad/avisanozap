@@ -67,52 +67,59 @@ def normalize_brazilian_phone(number: str) -> str:
     return f"55{digits[:2]}{subscriber}"
 
 
-def send_whatsapp_message(number: str, text: str) -> bool:
-    """Send a text message through the Evolution API."""
+def send_whatsapp_message_detailed(number, text, professional=None):
+    """Send WhatsApp text; return (sent, failure_reason).
+
+    With ``professional`` the message must leave from that business's
+    own connected WhatsApp (issue #52). Without a connected business
+    number it fails clearly instead of silently using our central
+    number, unless the explicit transition flag is on. Without
+    ``professional`` it is a platform message (signup, prospects)
+    and keeps using the central instance.
+    """
     try:
         number = normalize_brazilian_phone(number)
     except (ValueError, TypeError):
         logger.exception("Invalid WhatsApp number.")
-        return False
+        return False, "invalid_number"
 
-    url = (
-        f'{settings.EVOLUTION_API_URL.rstrip("/")}'
-        f'/message/sendText/{settings.EVOLUTION_INSTANCE_NAME}'
-    )
-    headers = {
-        "apikey": settings.EVOLUTION_API_KEY,
-        "Content-Type": "application/json",
-    }
-    payload = {
-        "number": number,
-        "text": text,
-    }
+    instance_name = settings.EVOLUTION_INSTANCE_NAME
+    if professional is not None:
+        from .models import WhatsAppConnection
+
+        connection = WhatsAppConnection.objects.filter(
+            professional=professional
+        ).first()
+        if connection is not None and connection.is_connected:
+            instance_name = connection.instance_name
+        elif getattr(settings, "WHATSAPP_ALLOW_CENTRAL_FALLBACK", False):
+            logger.warning(
+                "Business %s not connected; central fallback flag on.",
+                professional.id,
+            )
+        else:
+            logger.warning(
+                "Business %s WhatsApp not connected; not sending.",
+                professional.id,
+            )
+            return False, "whatsapp_not_connected"
+
+    from .whatsapp import EvolutionWhatsAppProvider, WhatsAppProviderError
 
     try:
-        response = requests.post(
-            url,
-            json=payload,
-            headers=headers,
-            timeout=10,
-        )
-    except requests.RequestException:
-        logger.exception(
-            "Evolution API request failed for number %s.",
-            number,
-        )
-        return False
-
-    if not response.ok:
-        logger.error(
-            "Evolution API returned HTTP %s for number %s: %s",
-            response.status_code,
-            number,
-            response.text[:1000],
-        )
-        return False
-
+        EvolutionWhatsAppProvider().send_text(instance_name, number, text)
+    except WhatsAppProviderError as exc:
+        logger.error("WhatsApp send failed via %s: %s", instance_name, exc)
+        return False, str(exc)
     logger.info("WhatsApp message sent successfully to %s.", number)
-    return True
+    return True, ""
+
+
+def send_whatsapp_message(number: str, text: str, professional=None) -> bool:
+    sent, _ = send_whatsapp_message_detailed(
+        number, text, professional=professional
+    )
+    return sent
 
 
 def send_whatsapp_poll(
