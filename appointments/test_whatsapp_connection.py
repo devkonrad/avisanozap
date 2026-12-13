@@ -128,6 +128,13 @@ class TenantWebhookTests(TestCase):
             end_datetime=now + timedelta(days=1, minutes=30),
             status=Appointment.STATUS_PENDING_CONFIRMATION,
         )
+        self.appointment_a = Appointment.objects.create(
+            professional=self.profile_a, client_name="Cliente A",
+            client_whatsapp="5511999999999",
+            start_datetime=now + timedelta(days=1),
+            end_datetime=now + timedelta(days=1, minutes=30),
+            status=Appointment.STATUS_PENDING_CONFIRMATION,
+        )
 
     def post_webhook(self, instance, text="SIM", from_me=False):
         payload = {
@@ -156,6 +163,45 @@ class TenantWebhookTests(TestCase):
         self.assertEqual(
             self.appointment_b.status,
             Appointment.STATUS_PENDING_CONFIRMATION,
+        )
+
+    def test_sim_from_client_number_confirms_own_tenant(self):
+        with patch("appointments.views.send_whatsapp_message", return_value=True):
+            response = self.post_webhook(self.connection_a.instance_name)
+        self.assertEqual(response.status_code, 200)
+        self.appointment_a.refresh_from_db()
+        self.assertEqual(
+            self.appointment_a.status,
+            Appointment.STATUS_CONFIRMED,
+        )
+
+    def test_sim_from_own_number_from_me_is_ignored(self):
+        # Testing with the business's own number: the reply arrives
+        # as fromMe=True and must not confirm. Use another number
+        # as the client to validate confirmation end to end.
+        with patch("appointments.views.send_whatsapp_message", return_value=True):
+            response = self.post_webhook(
+                self.connection_a.instance_name, from_me=True
+            )
+        self.assertEqual(response.status_code, 200)
+        self.appointment_a.refresh_from_db()
+        self.assertEqual(
+            self.appointment_a.status,
+            Appointment.STATUS_PENDING_CONFIRMATION,
+        )
+
+    def test_sim_with_punctuation_and_legacy_phone_format(self):
+        self.appointment_a.client_whatsapp = "11999999999"
+        self.appointment_a.save(update_fields=["client_whatsapp"])
+        with patch("appointments.views.send_whatsapp_message", return_value=True):
+            response = self.post_webhook(
+                self.connection_a.instance_name, text="Sim!"
+            )
+        self.assertEqual(response.status_code, 200)
+        self.appointment_a.refresh_from_db()
+        self.assertEqual(
+            self.appointment_a.status,
+            Appointment.STATUS_CONFIRMED,
         )
 
     def test_unknown_instance_ignored(self):
