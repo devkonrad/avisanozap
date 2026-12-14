@@ -531,3 +531,314 @@ class FreeTrial(models.Model):
 
     def __str__(self):
         return f'{self.professional} - {self.get_status_display()}'
+
+
+class Coupon(models.Model):
+    """Marketing coupon: extra free days or a checkout discount.
+
+    A coupon has exactly one kind. ``free_days`` coupons are redeemed at
+    signup and extend the trial; discount coupons are redeemed at checkout
+    and reduce the amount sent to the payment provider. Coupons never stack:
+    a subscription (and a signup) accepts at most one redemption.
+    """
+
+    KIND_FREE_DAYS = 'FREE_DAYS'
+    KIND_DISCOUNT_PERCENT = 'DISCOUNT_PERCENT'
+    KIND_DISCOUNT_AMOUNT = 'DISCOUNT_AMOUNT'
+
+    KIND_CHOICES = [
+        (KIND_FREE_DAYS, 'Dias gratuitos'),
+        (KIND_DISCOUNT_PERCENT, 'Desconto percentual'),
+        (KIND_DISCOUNT_AMOUNT, 'Desconto em valor (R$)'),
+    ]
+
+    code = models.CharField(
+        max_length=40,
+        unique=True,
+        verbose_name='Código',
+        help_text='Ex.: NATAL30. Não diferencia maiúsculas de minúsculas.',
+    )
+    description = models.CharField(
+        max_length=160,
+        blank=True,
+        verbose_name='Descrição interna',
+    )
+    kind = models.CharField(
+        max_length=20,
+        choices=KIND_CHOICES,
+        verbose_name='Tipo',
+    )
+    free_days = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        verbose_name='Dias gratuitos',
+        help_text='Preencha apenas para cupons de dias gratuitos.',
+    )
+    discount_percent = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(100)],
+        verbose_name='Desconto (%)',
+        help_text='Preencha apenas para desconto percentual (1 a 100).',
+    )
+    discount_amount = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name='Desconto (R$)',
+        help_text='Preencha apenas para desconto em valor.',
+    )
+    starts_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='Início da validade',
+    )
+    expires_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='Fim da validade',
+    )
+    max_redemptions = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        verbose_name='Limite total de usos',
+        help_text='Deixe vazio para usos ilimitados (ainda um por conta).',
+    )
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name='Ativo',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'billing_coupon'
+        ordering = ['-created_at']
+        verbose_name = 'Cupom'
+        verbose_name_plural = 'Cupons'
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        kind='FREE_DAYS',
+                        free_days__gt=0,
+                        discount_percent__isnull=True,
+                        discount_amount__isnull=True,
+                    )
+                    | Q(
+                        kind='DISCOUNT_PERCENT',
+                        discount_percent__gte=1,
+                        discount_percent__lte=100,
+                        free_days__isnull=True,
+                        discount_amount__isnull=True,
+                    )
+                    | Q(
+                        kind='DISCOUNT_AMOUNT',
+                        discount_amount__gt=0,
+                        free_days__isnull=True,
+                        discount_percent__isnull=True,
+                    )
+                ),
+                name='coupon_value_matches_kind',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(starts_at__isnull=True)
+                    | Q(expires_at__isnull=True)
+                    | Q(expires_at__gt=models.F('starts_at'))
+                ),
+                name='coupon_validity_window',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(max_redemptions__isnull=True)
+                    | Q(max_redemptions__gt=0)
+                ),
+                name='coupon_max_redemptions_positive',
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        self.code = self.code.strip().upper()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        from django.core.exceptions import ValidationError
+
+        self.code = (self.code or '').strip().upper()
+        errors = {}
+
+        if self.kind == self.KIND_FREE_DAYS:
+            if not self.free_days:
+                errors['free_days'] = (
+                    'Informe quantos dias gratuitos o cupom concede.'
+                )
+            if self.discount_percent is not None:
+                errors['discount_percent'] = (
+                    'Cupom de dias gratuitos não tem desconto percentual.'
+                )
+            if self.discount_amount is not None:
+                errors['discount_amount'] = (
+                    'Cupom de dias gratuitos não tem desconto em valor.'
+                )
+        elif self.kind == self.KIND_DISCOUNT_PERCENT:
+            if not self.discount_percent:
+                errors['discount_percent'] = (
+                    'Informe o percentual de desconto.'
+                )
+            if self.free_days is not None:
+                errors['free_days'] = (
+                    'Cupom de desconto não concede dias gratuitos.'
+                )
+            if self.discount_amount is not None:
+                errors['discount_amount'] = (
+                    'Escolha desconto percentual ou em valor, não os dois.'
+                )
+        elif self.kind == self.KIND_DISCOUNT_AMOUNT:
+            if not self.discount_amount or self.discount_amount <= 0:
+                errors['discount_amount'] = (
+                    'Informe um valor de desconto maior que zero.'
+                )
+            if self.free_days is not None:
+                errors['free_days'] = (
+                    'Cupom de desconto não concede dias gratuitos.'
+                )
+            if self.discount_percent is not None:
+                errors['discount_percent'] = (
+                    'Escolha desconto percentual ou em valor, não os dois.'
+                )
+
+        if (
+            self.starts_at
+            and self.expires_at
+            and self.expires_at <= self.starts_at
+        ):
+            errors['expires_at'] = (
+                'O fim da validade deve ser depois do início.'
+            )
+
+        if self.max_redemptions is not None and self.max_redemptions < 1:
+            errors['max_redemptions'] = (
+                'O limite de usos deve ser pelo menos 1.'
+            )
+
+        if errors:
+            raise ValidationError(errors)
+
+    @property
+    def is_discount(self):
+        return self.kind in {
+            self.KIND_DISCOUNT_PERCENT,
+            self.KIND_DISCOUNT_AMOUNT,
+        }
+
+    def discount_for(self, amount):
+        """Discount in BRL for ``amount``, keeping at least R$ 0,01 payable.
+
+        The provider checkout cannot charge zero, so a 100% coupon (or a
+        fixed discount above the price) leaves a one-cent charge instead of
+        breaking the Pix flow.
+        """
+        from decimal import Decimal, ROUND_HALF_UP
+
+        amount = Decimal(amount)
+        if self.kind == self.KIND_DISCOUNT_PERCENT:
+            discount = (
+                amount * Decimal(self.discount_percent) / Decimal(100)
+            )
+        elif self.kind == self.KIND_DISCOUNT_AMOUNT:
+            discount = Decimal(self.discount_amount)
+        else:
+            discount = Decimal('0')
+
+        discount = discount.quantize(
+            Decimal('0.01'),
+            rounding=ROUND_HALF_UP,
+        )
+        max_discount = max(amount - Decimal('0.01'), Decimal('0'))
+        return min(discount, max_discount)
+
+    def __str__(self):
+        return f'{self.code} ({self.get_kind_display()})'
+
+
+class CouponRedemption(models.Model):
+    """One account redeeming one coupon, once.
+
+    Identity is the professional profile when known, otherwise the checkout
+    e-mail, so a guest who pays with a coupon cannot redeem it again after
+    creating the account with the same e-mail.
+    """
+
+    coupon = models.ForeignKey(
+        Coupon,
+        on_delete=models.PROTECT,
+        related_name='redemptions',
+        verbose_name='Cupom',
+    )
+    professional = models.ForeignKey(
+        'appointments.ProfessionalProfile',
+        on_delete=models.PROTECT,
+        related_name='coupon_redemptions',
+        null=True,
+        blank=True,
+        verbose_name='Profissional',
+    )
+    customer_email = models.EmailField(
+        max_length=254,
+        blank=True,
+        default='',
+        verbose_name='E-mail',
+    )
+    subscription = models.ForeignKey(
+        Subscription,
+        on_delete=models.PROTECT,
+        related_name='coupon_redemptions',
+        null=True,
+        blank=True,
+        verbose_name='Assinatura',
+    )
+    discount_amount = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        default=0,
+        verbose_name='Desconto aplicado (R$)',
+    )
+    free_days_granted = models.PositiveSmallIntegerField(
+        default=0,
+        verbose_name='Dias gratuitos concedidos',
+    )
+    redeemed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'billing_couponredemption'
+        ordering = ['-redeemed_at']
+        verbose_name = 'Uso de cupom'
+        verbose_name_plural = 'Usos de cupom'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['coupon', 'professional'],
+                condition=Q(professional__isnull=False),
+                name='unique_coupon_per_professional',
+            ),
+            models.UniqueConstraint(
+                fields=['coupon', 'customer_email'],
+                condition=~Q(customer_email=''),
+                name='unique_coupon_per_email',
+            ),
+            models.UniqueConstraint(
+                fields=['subscription'],
+                condition=Q(subscription__isnull=False),
+                name='unique_coupon_per_subscription',
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        self.customer_email = (self.customer_email or '').strip().lower()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        who = self.professional or self.customer_email
+        return f'{self.coupon.code} - {who}'

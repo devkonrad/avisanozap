@@ -8,7 +8,8 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import FormView
 
-from billing.models import BillingSettings, FreeTrial, Subscription
+from billing.coupons import CouponError, lock_coupon, redeem_coupon
+from billing.models import BillingSettings, Coupon, FreeTrial, Subscription
 
 from .forms import ProfessionalSignUpForm
 from .models import ProfessionalProfile
@@ -49,6 +50,16 @@ class SignUpView(FormView):
         kwargs = super().get_form_kwargs()
         kwargs["subscription"] = self.get_subscription()
         return kwargs
+
+    def get_initial(self):
+        initial = super().get_initial()
+        coupon_code = (
+            self.request.GET.get("cupom", "").strip()
+            or self.request.GET.get("coupon", "").strip()
+        )
+        if coupon_code:
+            initial["coupon_code"] = coupon_code.upper()
+        return initial
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -125,6 +136,31 @@ class SignUpView(FormView):
                         )
                         return self.form_invalid(form)
 
+            coupon_code = form.cleaned_data.get("coupon_code", "")
+            coupon = None
+
+            if coupon_code and subscription:
+                form.add_error(
+                    "coupon_code",
+                    "Cupom de dias gratuitos vale para contas novas "
+                    "sem compra. Cupons de desconto são aplicados "
+                    "no checkout.",
+                )
+                transaction.set_rollback(True)
+                return self.form_invalid(form)
+
+            if coupon_code:
+                try:
+                    coupon = lock_coupon(
+                        coupon_code,
+                        expected_kinds={Coupon.KIND_FREE_DAYS},
+                        email=form.cleaned_data["email"],
+                    )
+                except CouponError as exc:
+                    form.add_error("coupon_code", str(exc))
+                    transaction.set_rollback(True)
+                    return self.form_invalid(form)
+
             user = form.save()
             profile = ProfessionalProfile.objects.get(user=user)
 
@@ -137,15 +173,30 @@ class SignUpView(FormView):
                     },
                 )
 
-                if billing_settings and billing_settings.trial_enabled:
+                base_trial_days = (
+                    billing_settings.trial_duration_days
+                    if billing_settings and billing_settings.trial_enabled
+                    else 0
+                )
+                coupon_days = coupon.free_days if coupon else 0
+
+                if base_trial_days or coupon_days:
                     started_at = timezone.now()
 
                     FreeTrial.objects.create(
                         professional=profile,
                         started_at=started_at,
                         expires_at=started_at + timedelta(
-                            days=billing_settings.trial_duration_days
+                            days=base_trial_days + coupon_days
                         ),
+                    )
+
+                if coupon:
+                    redeem_coupon(
+                        coupon,
+                        professional=profile,
+                        email=form.cleaned_data["email"],
+                        free_days_granted=coupon.free_days,
                     )
 
             transaction.on_commit(
