@@ -4,6 +4,8 @@ from .models import (
     AsaasWebhookEvent,
     BillingSettings,
     BillingPlan,
+    Coupon,
+    CouponRedemption,
     FreeTrial,
     MercadoPagoWebhookEvent,
     Payment,
@@ -173,6 +175,63 @@ class FreeTrialAdmin(admin.ModelAdmin):
         'expired_message_sent_at',
         'created_at',
         'updated_at',
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Coupon)
+class CouponAdmin(admin.ModelAdmin):
+    list_display = (
+        'code',
+        'kind',
+        'free_days',
+        'discount_percent',
+        'discount_amount',
+        'starts_at',
+        'expires_at',
+        'max_redemptions',
+        'redemption_count',
+        'is_active',
+    )
+    list_filter = ('kind', 'is_active')
+    search_fields = ('code', 'description')
+    readonly_fields = ('created_at', 'updated_at')
+
+    @admin.display(description='Usos')
+    def redemption_count(self, obj):
+        return obj.redemptions.count()
+
+
+@admin.register(CouponRedemption)
+class CouponRedemptionAdmin(admin.ModelAdmin):
+    list_display = (
+        'coupon',
+        'professional',
+        'customer_email',
+        'subscription',
+        'discount_amount',
+        'free_days_granted',
+        'redeemed_at',
+    )
+    list_filter = ('coupon__kind',)
+    search_fields = (
+        'coupon__code',
+        'customer_email',
+        'professional__user__email',
+    )
+    readonly_fields = (
+        'coupon',
+        'professional',
+        'customer_email',
+        'subscription',
+        'discount_amount',
+        'free_days_granted',
+        'redeemed_at',
     )
 
     def has_add_permission(self, request):
