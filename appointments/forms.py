@@ -25,6 +25,24 @@ class ProfessionalSignUpForm(UserCreationForm):
         max_length=50,
         help_text="Exemplo: dra-ana",
     )
+    coupon_code = forms.CharField(
+        label="Cupom de dias gratuitos",
+        max_length=40,
+        required=False,
+        help_text=(
+            "Opcional. Cupons de desconto são usados no checkout."
+        ),
+        widget=forms.TextInput(
+            attrs={
+                "autocomplete": "off",
+                "placeholder": "Ex.: NATAL30",
+                "style": "text-transform: uppercase",
+            }
+        ),
+    )
+
+    def clean_coupon_code(self):
+        return self.cleaned_data["coupon_code"].strip().upper()
 
     class Meta:
         model = User
@@ -34,6 +52,7 @@ class ProfessionalSignUpForm(UserCreationForm):
             "email",
             "whatsapp_number",
             "slug",
+            "coupon_code",
         )
         labels = {
             "username": "Nome de usuário",
