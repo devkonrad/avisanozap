@@ -13,12 +13,14 @@ from django.views.decorators.csrf import csrf_exempt
 
 from appointments.models import ProfessionalProfile
 from billing.analytics import create_ga4_event
+from billing.coupons import CouponError, lock_coupon, redeem_coupon
 from billing.forms import CheckoutEmailForm
 from billing.models import (
     PROVIDER_ASAAS,
     PROVIDER_MERCADO_PAGO,
     BillingPlan,
     BillingSettings,
+    Coupon,
     MercadoPagoWebhookEvent,
     Subscription,
 )
@@ -51,12 +53,12 @@ def _track_begin_checkout(subscription, plan):
         session_id=subscription.ga_session_id,
         params={
             "currency": "BRL",
-            "value": float(plan.amount),
+            "value": float(subscription.amount),
             "items": [
                 {
                     "item_id": plan.code,
                     "item_name": plan.name,
-                    "price": float(plan.amount),
+                    "price": float(subscription.amount),
                     "quantity": 1,
                 }
             ],
@@ -82,6 +84,10 @@ def checkout(request, plan_code):
         initial = {
             "email": email,
             "whatsapp_number": profile.whatsapp_number,
+            "coupon_code": (
+                request.GET.get("cupom", "").strip().upper()
+                or request.GET.get("coupon", "").strip().upper()
+            ),
         }
         email_form = CheckoutEmailForm(
             request.POST if request.method == "POST" else None,
@@ -96,6 +102,10 @@ def checkout(request, plan_code):
                     request.user.email
                     if request.user.is_authenticated
                     else ""
+                ),
+                "coupon_code": (
+                    request.GET.get("cupom", "").strip().upper()
+                    or request.GET.get("coupon", "").strip().upper()
                 ),
             },
         )
@@ -128,6 +138,20 @@ def checkout(request, plan_code):
 
     email = email_form.cleaned_data["email"].strip().lower()
     whatsapp_number = email_form.cleaned_data["whatsapp_number"]
+    coupon_code = email_form.cleaned_data.get("coupon_code", "")
+
+    def coupon_error(message):
+        email_form.add_error("coupon_code", message)
+        return render(
+            request,
+            "billing/checkout_confirm.html",
+            {
+                "plan": plan,
+                "email_form": email_form,
+                "ga4_measurement_id": settings.GA4_MEASUREMENT_ID,
+            },
+            status=400,
+        )
 
     ga_client_id = request.POST.get("ga_client_id", "").strip()[:100]
     ga_session_id = request.POST.get("ga_session_id", "").strip()[:100]
@@ -170,6 +194,50 @@ def checkout(request, plan_code):
     if existing:
         subscription = existing
         provider = subscription.provider
+
+        if coupon_code:
+            redemption = (
+                subscription.coupon_redemptions
+                .select_related("coupon")
+                .first()
+            )
+            if redemption and redemption.coupon.code != coupon_code:
+                return coupon_error(
+                    "Já existe um cupom aplicado a esta compra. "
+                    "Cupons não são acumuláveis."
+                )
+            if not redemption and subscription.provider_checkout_url:
+                return coupon_error(
+                    "O checkout desta compra já foi criado sem cupom "
+                    "e o valor não pode ser alterado. Conclua ou "
+                    "aguarde o vencimento para usar o cupom."
+                )
+            if not redemption:
+                try:
+                    with transaction.atomic():
+                        coupon = lock_coupon(
+                            coupon_code,
+                            expected_kinds={
+                                Coupon.KIND_DISCOUNT_PERCENT,
+                                Coupon.KIND_DISCOUNT_AMOUNT,
+                            },
+                            professional=profile,
+                            email=email,
+                        )
+                        discount = coupon.discount_for(plan.amount)
+                        subscription.amount = plan.amount - discount
+                        subscription.save(
+                            update_fields=["amount", "updated_at"],
+                        )
+                        redeem_coupon(
+                            coupon,
+                            professional=profile,
+                            email=email,
+                            subscription=subscription,
+                            discount_amount=discount,
+                        )
+                except CouponError as exc:
+                    return coupon_error(str(exc))
 
         subscription.customer_email = email
         subscription.customer_whatsapp = whatsapp_number
@@ -218,18 +286,43 @@ def checkout(request, plan_code):
 
         try:
             with transaction.atomic():
+                coupon = None
+                discount = 0
+                if coupon_code:
+                    coupon = lock_coupon(
+                        coupon_code,
+                        expected_kinds={
+                            Coupon.KIND_DISCOUNT_PERCENT,
+                            Coupon.KIND_DISCOUNT_AMOUNT,
+                        },
+                        professional=profile,
+                        email=email,
+                    )
+                    discount = coupon.discount_for(plan.amount)
+
                 subscription = Subscription.objects.create(
                     professional=profile,
                     customer_email=email,
                     customer_whatsapp=whatsapp_number,
                     plan=subscription_plan,
                     billing_plan=plan,
-                    amount=plan.amount,
+                    amount=plan.amount - discount,
                     status=Subscription.STATUS_PENDING,
                     provider=provider,
                     ga_client_id=ga_client_id,
                     ga_session_id=ga_session_id,
                 )
+
+                if coupon:
+                    redeem_coupon(
+                        coupon,
+                        professional=profile,
+                        email=email,
+                        subscription=subscription,
+                        discount_amount=discount,
+                    )
+        except CouponError as exc:
+            return coupon_error(str(exc))
         except IntegrityError:
             messages.error(
                 request,
