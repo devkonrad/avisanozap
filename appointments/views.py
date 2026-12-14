@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import secrets
 from datetime import datetime, timedelta
 import math
@@ -9,7 +10,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Prefetch
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -579,7 +580,14 @@ def evolution_webhook_view(request):
         return JsonResponse({"received": True})
 
     # Ignore messages sent by the connected business itself.
+    # Replying SIM from the business's own number (self-chat test)
+    # arrives as fromMe and must not confirm anything: only a reply
+    # from the client's number (fromMe=False) confirms/cancels.
     if key.get("fromMe") is True:
+        logger.info(
+            "Ignoring fromMe webhook: own-number messages do not "
+            "confirm appointments."
+        )
         return JsonResponse({"received": True})
 
     phone = None
@@ -613,7 +621,8 @@ def evolution_webhook_view(request):
     if not isinstance(text, str) or not text.strip():
         return JsonResponse({"received": True})
 
-    answer = text.strip().upper()
+    # Accept "Sim!", "sim." etc., not only the bare word.
+    answer = re.sub(r"[^A-ZÀ-ÖØ-Þ]", "", text.strip().upper())
     provider_message_id = key.get("id", "")
     if not isinstance(provider_message_id, str):
         provider_message_id = ""
@@ -623,6 +632,15 @@ def evolution_webhook_view(request):
         if len(phone) == 13
         else phone
     )
+    # client_whatsapp may be stored normalized (55+DDD+9+number),
+    # without the ninth digit, or without the country code in
+    # older/manual records. Match every equivalent format.
+    phone_candidates = {
+        phone,
+        legacy_phone,
+        phone[2:],
+        legacy_phone[2:],
+    }
 
     # Route by tenant instance: a reply on one business's WhatsApp
     # must never touch another business's appointments.
@@ -646,8 +664,7 @@ def evolution_webhook_view(request):
                     of=("self",),
                 )
                 .filter(
-                    Q(client_whatsapp=phone)
-                    | Q(client_whatsapp=legacy_phone),
+                    client_whatsapp__in=phone_candidates,
                     status=Appointment.STATUS_PENDING_CONFIRMATION,
                 )
                 .select_related("service", "professional")
@@ -696,6 +713,13 @@ def evolution_webhook_view(request):
                 )
                 appointment.save(update_fields=["status"])
             else:
+                logger.info(
+                    "No pending appointment matched %s reply from "
+                    "phone ending %s (instance=%s).",
+                    answer,
+                    phone[-4:],
+                    instance_name,
+                )
                 appointment = None
 
         if appointment is not None:
