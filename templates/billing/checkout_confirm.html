@@ -142,6 +142,30 @@
                             </div>
                         {% endif %}
 
+                        {% if email_form %}
+                            <div class="checkout-email-field">
+                                <label
+                                    for="{{ email_form.coupon_code.id_for_label }}"
+                                >
+                                    Cupom de desconto (opcional)
+                                </label>
+
+                                {{ email_form.coupon_code }}
+
+                                {% if email_form.coupon_code.help_text %}
+                                    <small>
+                                        {{ email_form.coupon_code.help_text }}
+                                    </small>
+                                {% endif %}
+
+                                {% for error in email_form.coupon_code.errors %}
+                                    <p class="error-message" role="alert">
+                                        {{ error }}
+                                    </p>
+                                {% endfor %}
+                            </div>
+                        {% endif %}
+
                         <button
                             class="button button-primary button-full"
                             type="submit"
