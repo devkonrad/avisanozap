@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from appointments.models import ProfessionalProfile
+from core.rate_limit import rate_limit
 from billing.analytics import create_ga4_event
 from billing.coupons import CouponError, lock_coupon, redeem_coupon
 from billing.forms import CheckoutEmailForm
@@ -66,6 +67,7 @@ def _track_begin_checkout(subscription, plan):
     )
 
 
+@rate_limit("checkout", limit=10, window_seconds=3600)
 def checkout(request, plan_code):
     plan = get_object_or_404(
         BillingPlan,
