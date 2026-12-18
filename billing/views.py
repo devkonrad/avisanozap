@@ -67,7 +67,7 @@ def _track_begin_checkout(subscription, plan):
     )
 
 
-@rate_limit("checkout", limit=10, window_seconds=3600)
+@rate_limit("checkout", limit=30, window_seconds=3600)
 def checkout(request, plan_code):
     plan = get_object_or_404(
         BillingPlan,
