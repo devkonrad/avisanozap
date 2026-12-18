@@ -37,3 +37,24 @@ class MaintenanceModeMiddleware:
         response["Retry-After"] = "3600"
         response["Cache-Control"] = "no-store"
         return response
+
+
+class SecurityHeadersMiddleware:
+    """Adiciona CSP report-only e Permissions-Policy (SEC-03).
+
+    Os demais headers (HSTS, nosniff, referrer, frame) sao emitidos
+    pelo SecurityMiddleware/XFrameOptionsMiddleware via settings.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        csp = getattr(settings, "CSP_REPORT_ONLY", "")
+        if csp and "Content-Security-Policy-Report-Only" not in response:
+            response["Content-Security-Policy-Report-Only"] = csp
+        permissions = getattr(settings, "PERMISSIONS_POLICY", "")
+        if permissions and "Permissions-Policy" not in response:
+            response["Permissions-Policy"] = permissions
+        return response

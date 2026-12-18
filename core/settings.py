@@ -35,6 +35,44 @@ CSRF_TRUSTED_ORIGINS = [
     if origin.strip()
 ]
 
+# SEC-03: endurecimento HTTPS. Em desenvolvimento (DEBUG=1) os cookies
+# seguros ficam desligados para nao quebrar http://localhost. Em
+# producao o Caddy termina TLS e a porta do Django nao e publica.
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+# HSTS conservador inicial (1 dia, sem subdominios/preload). Aumentar
+# apos validar HTTPS em todos os hosts/subdominios usados.
+SECURE_HSTS_SECONDS = 0 if DEBUG else int(
+    os.getenv("SECURE_HSTS_SECONDS", "86400")
+)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_PRELOAD = False
+# CSP comeca em report-only para nao quebrar GTM/CDN/checkout.
+# Promover para enforcement apos revisar violacoes reais.
+CSP_REPORT_ONLY = os.getenv(
+    "CSP_REPORT_ONLY",
+    (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://cdn.tailwindcss.com; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com data:; "
+        "img-src 'self' data: https:; "
+        "connect-src 'self' https://www.google-analytics.com https://www.googletagmanager.com; "
+        "frame-src https://www.googletagmanager.com; "
+        "object-src 'none'; base-uri 'self'; form-action 'self' https:; "
+        "frame-ancestors 'none'"
+    ),
+)
+PERMISSIONS_POLICY = (
+    "camera=(), microphone=(), geolocation=(), payment=(self)"
+)
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -56,6 +94,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'core.middleware.MaintenanceModeMiddleware',
+    'core.middleware.SecurityHeadersMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -116,6 +155,30 @@ CELERY_RESULT_BACKEND = os.environ.get(
     "redis://redis:6379/0",
 )
 CELERY_TIMEZONE = "America/Sao_Paulo"
+
+# Cache compartilhado para rate limit (SEC-04). Usa Redis DB 2 por
+# padrao, derivado do broker quando possivel, para funcionar entre
+# workers do Gunicorn. Testes podem sobrescrever para LocMem.
+def _default_cache_url():
+    broker = CELERY_BROKER_URL.rstrip("/")
+    if broker.endswith("/0"):
+        return broker[:-2] + "/2"
+    return "redis://redis:6379/2"
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": os.getenv("CACHE_URL", _default_cache_url()),
+        "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2},
+    }
+}
+# Atras do Caddy, REMOTE_ADDR e o container do proxy. So confiar no
+# X-Forwarded-For fora de DEBUG e com a porta do Django fechada
+# externamente (SEC-01); pode ser desligado por ambiente.
+RATE_LIMIT_TRUST_X_FORWARDED_FOR = os.getenv(
+    "RATE_LIMIT_TRUST_X_FORWARDED_FOR",
+    "0" if DEBUG else "1",
+).lower() in ("1", "true", "yes")
 CELERY_USE_TZ = True
 
 DATE_FORMAT = "d/m/Y"
