@@ -6,7 +6,10 @@ from django.db import transaction
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.decorators import method_decorator
 from django.views.generic import FormView
+
+from core.rate_limit import rate_limit
 
 from billing.coupons import CouponError, lock_coupon, redeem_coupon
 from billing.models import BillingSettings, Coupon, FreeTrial, Subscription
@@ -15,6 +18,10 @@ from .forms import ProfessionalSignUpForm
 from .models import ProfessionalProfile
 from appointments.email_tasks import send_welcome_email
 
+@method_decorator(
+    rate_limit("signup", limit=5, window_seconds=3600),
+    name="dispatch",
+)
 class SignUpView(FormView):
     template_name = "registration/signup.html"
     form_class = ProfessionalSignUpForm
@@ -223,6 +230,10 @@ class SignUpView(FormView):
         return redirect("appointments_dashboard")
 
 
+@method_decorator(
+    rate_limit("login", limit=10, window_seconds=300),
+    name="dispatch",
+)
 class ProfessionalLoginView(LoginView):
     template_name = "registration/login.html"
     redirect_authenticated_user = True
